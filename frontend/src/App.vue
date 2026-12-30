@@ -94,6 +94,12 @@ const FinancialAuxiliaryView = defineAsyncComponent({
   errorComponent: UiViewLoadError,
   delay: 120,
 });
+const BankReconciliationView = defineAsyncComponent({
+  loader: () => import('./modules/accounting/views/BankReconciliationView.vue'),
+  loadingComponent: UiViewLoading,
+  errorComponent: UiViewLoadError,
+  delay: 120,
+});
 
 const PayrollWorkspaceView = defineAsyncComponent({
   loader: () => import('./modules/payroll/PayrollWorkspaceView.vue'),
@@ -304,6 +310,7 @@ function resolveModuleFromHash(): NavigationModule {
   if (hash.includes('catalogos-sunat')) return 'sunat-references';
   if (hash.includes('registro-compras')) return 'purchases';
   if (hash.includes('registro-ventas')) return 'sales';
+  if (hash.includes('conciliacion-bancaria')) return 'bank-reconciliation';
   if (hash.includes('subdiarios') || hash.includes('subdiaries')) return 'subdiaries';
   if (hash.includes('centros-costo') || hash.includes('cost-centers')) return 'cost-centers';
   if (hash.includes('nueva-empresa') || hash.includes('company-create')) return 'company-create';
@@ -356,6 +363,8 @@ function handleNavigate(mod: NavigationModule): void {
     window.location.hash = '#registro-compras';
   } else if (mod === 'sales') {
     window.location.hash = '#registro-ventas';
+  } else if (mod === 'bank-reconciliation') {
+    window.location.hash = '#conciliacion-bancaria';
   } else if (mod === 'catalog') {
     window.location.hash = '#plan-cuentas';
   } else if (mod === 'see-references') {
@@ -597,6 +606,14 @@ watch(
           :active-company-id="activeCompanyId"
           :get-access-token="() => accessToken"
           :can-manage-periods="canManagePeriods"
+        />
+        <BankReconciliationView
+          v-else-if="currentModule === 'bank-reconciliation'"
+          :key="`bank-reconciliation-${activeCompanyId}`"
+          :active-company-id="activeCompanyId"
+          :get-access-token="() => accessToken"
+          :can-edit="canManageEntities"
+          @prepare-journal="openTaxJournal"
         />
         <FinancialAuxiliaryView
           v-else-if="currentModule === 'loans' || currentModule === 'fixed-assets'"

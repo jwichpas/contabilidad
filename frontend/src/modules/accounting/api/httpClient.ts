@@ -779,6 +779,27 @@ export class AccountingApiClient {
     return result.data;
   }
 
+  public async fetchBankReconciliationAccounts(): Promise<{ id: number; code: string; name: string; currency_mode: string }[]> {
+    const result = await this.request<{ data: { id: number; code: string; name: string; currency_mode: string }[] }>(
+      '/api/v1/accounting/bank-reconciliation/accounts', { method: 'GET' },
+    );
+    return result.data;
+  }
+
+  public async fetchBankReconciliation(accountId: number, month: string): Promise<any> {
+    const result = await this.request<{ data: any }>(
+      `/api/v1/accounting/bank-reconciliation/${accountId}/${month}`, { method: 'GET' },
+    );
+    return result.data;
+  }
+
+  public async saveBankReconciliation(accountId: number, month: string, payload: Record<string, unknown>): Promise<any> {
+    const result = await this.request<{ data: any }>(
+      `/api/v1/accounting/bank-reconciliation/${accountId}/${month}`, { method: 'PUT', body: JSON.stringify(payload) },
+    );
+    return result.data;
+  }
+
   public async saveAnnualTaxClose(year: number, inputs: TaxCloseInputs, expectedRevision: number): Promise<TaxCloseRevision> {
     const result = await this.request<{ data: TaxCloseRevision }>(
       `/api/v1/accounting/annual-tax-close/${year}`,

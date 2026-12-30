@@ -20,7 +20,7 @@ export function resolvePayrollModule(hash: string): PayrollModule | undefined {
   );
 }
 
-export type NavigationModule = 'catalog' | 'see-references' | 'sunat-references' | 'journal' | 'purchases' | 'sales' | 'financial-statements' | 'annual-tax-close' | 'sunat-calendar' | 'monthly-work' | PayrollModule | 'external-tax-reports' | 'loans' | 'fixed-assets' | 'cash-flow' | 'company' | 'company-create' | 'entities' | 'fiscal-history' | 'cost-centers' | 'subdiaries' | 'exchange-rates' | 'fiscal-periods';
+export type NavigationModule = 'catalog' | 'see-references' | 'sunat-references' | 'journal' | 'purchases' | 'sales' | 'bank-reconciliation' | 'financial-statements' | 'annual-tax-close' | 'sunat-calendar' | 'monthly-work' | PayrollModule | 'external-tax-reports' | 'loans' | 'fixed-assets' | 'cash-flow' | 'company' | 'company-create' | 'entities' | 'fiscal-history' | 'cost-centers' | 'subdiaries' | 'exchange-rates' | 'fiscal-periods';
 
 export interface ActiveCompanyInfo {
   readonly id: number;

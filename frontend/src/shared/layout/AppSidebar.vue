@@ -85,6 +85,7 @@ const groups = [
     { module: 'journal', label: 'Libro Diario', icon: BookOpen },
     { module: 'purchases', label: 'Registro de compras', icon: ShoppingCart },
     { module: 'sales', label: 'Registro de ventas', icon: Receipt },
+    { module: 'bank-reconciliation', label: 'Conciliación bancaria', icon: Landmark },
     { module: 'payroll-group', label: 'Gestión de planillas', icon: Users },
     { module: 'exchange-rates', label: 'Tipo de cambio', icon: ArrowLeftRight },
   ] },

@@ -242,6 +242,16 @@ Route::prefix('v1')->group(function (): void {
                     ->middleware(RequireCompanyRole::class.':ADMIN,CHIEF_ACCOUNTANT');
             });
 
+            Route::get('/accounting/bank-reconciliation/accounts', [\App\Http\Controllers\Api\V1\Accounting\BankReconciliationController::class, 'accounts'])
+                ->name('api.v1.accounting.bank-reconciliation.accounts');
+            Route::get('/accounting/bank-reconciliation/{accountId}/{month}', [\App\Http\Controllers\Api\V1\Accounting\BankReconciliationController::class, 'show'])
+                ->whereNumber('accountId')->where('month', '20[0-9]{2}-(0[1-9]|1[0-2])')
+                ->name('api.v1.accounting.bank-reconciliation.show');
+            Route::put('/accounting/bank-reconciliation/{accountId}/{month}', [\App\Http\Controllers\Api\V1\Accounting\BankReconciliationController::class, 'save'])
+                ->middleware(RequireCompanyRole::class.':ADMIN,CHIEF_ACCOUNTANT,ACCOUNTANT')
+                ->whereNumber('accountId')->where('month', '20[0-9]{2}-(0[1-9]|1[0-2])')
+                ->name('api.v1.accounting.bank-reconciliation.save');
+
             Route::get('/accounting/annual-tax-close/{year}', [AnnualTaxCloseController::class, 'show'])
                 ->whereNumber('year')->name('api.v1.accounting.annual-tax-close.show');
             Route::get('/accounting/annual-tax-close/{year}/trial-balance', [AnnualTaxCloseController::class, 'trialBalance'])
