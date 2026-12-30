@@ -860,6 +860,12 @@ export class AccountingApiClient {
     return result.data;
   }
 
+  public async fetchNiif18Income(asOf: string, mainActivity: 'STANDARD' | 'INVESTING' | 'FINANCING'): Promise<any> {
+    const qs = `?as_of=${encodeURIComponent(asOf)}&main_activity=${mainActivity}`;
+    const result = await this.request<{ data: any }>(`/api/v1/accounting/reports/niif18-income${qs}`, { method: 'GET' });
+    return result.data;
+  }
+
   public async downloadOpenItemsCsv(kind: 'receivables' | 'payables', asOf: string, onlyOpen: boolean) {
     const qs = `?as_of=${encodeURIComponent(asOf)}&only_open=${onlyOpen ? '1' : '0'}`;
     const response = await fetch(`${this.baseUrl}/api/v1/accounting/open-items/${kind}/csv${qs}`, {

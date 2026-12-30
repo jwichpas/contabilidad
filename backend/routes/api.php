@@ -294,6 +294,8 @@ Route::prefix('v1')->group(function (): void {
 
             Route::get('/accounting/reports/financial-snapshot', GetFinancialSnapshotController::class)
                 ->name('api.v1.accounting.reports.financial-snapshot');
+            Route::get('/accounting/reports/niif18-income', [\App\Http\Controllers\Api\V1\Accounting\Niif18IncomeStatementController::class, '__invoke'])
+                ->name('api.v1.accounting.reports.niif18-income');
             Route::get('/accounting/reports/cash-flow', GetCashFlowStatementController::class)
                 ->name('api.v1.accounting.reports.cash-flow');
             Route::get('/accounting/reports/cash-flow/annual', GetAnnualCashFlowStatementController::class)

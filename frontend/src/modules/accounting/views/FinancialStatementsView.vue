@@ -8,6 +8,7 @@ import type { FinancialSnapshot, FinancialSnapshotAccount, GeneralLedgerPage } f
 import CashFlowStatementView from './CashFlowStatementView.vue';
 import FinancialPositionSheet from './FinancialPositionSheet.vue';
 import ComprehensiveIncomeSheet from './ComprehensiveIncomeSheet.vue';
+import Niif18IncomeSheet from './Niif18IncomeSheet.vue';
 import FinancialContinuationView from './FinancialContinuationView.vue';
 import NiifNotesView from './NiifNotesView.vue';
 import FinancialLayoutSettingsPanel from './FinancialLayoutSettingsPanel.vue';
@@ -26,9 +27,9 @@ const props = defineProps<{
   readonly initialReport: 'snapshot' | 'cash-flow';
 }>();
 const emit = defineEmits<{ 'select-report': [tab: 'snapshot' | 'cash-flow'] }>();
-const activeReport = shallowRef<'snapshot' | 'income' | 'cash-flow' | 'trial' | 'equity' | 'notes'>(props.initialReport);
+const activeReport = shallowRef<'snapshot' | 'income' | 'niif18' | 'cash-flow' | 'trial' | 'equity' | 'notes'>(props.initialReport);
 watch(() => props.initialReport, (tab) => { activeReport.value = tab; });
-function selectReport(tab: 'snapshot' | 'income' | 'cash-flow' | 'trial' | 'equity' | 'notes'): void {
+function selectReport(tab: 'snapshot' | 'income' | 'niif18' | 'cash-flow' | 'trial' | 'equity' | 'notes'): void {
   activeReport.value = tab;
   if (tab === 'snapshot' || tab === 'cash-flow') emit('select-report',tab);
 }
@@ -255,6 +256,7 @@ watch(() => props.activeCompanyId, () => {
     <nav aria-label="Seleccionar estado financiero" class="mb-5 flex flex-wrap gap-2 border-b border-border pb-3">
       <button type="button" :aria-pressed="activeReport === 'snapshot'" class="rounded-lg px-3 py-2 text-sm font-medium" :class="activeReport === 'snapshot' ? 'bg-soft text-brand' : 'text-muted hover:bg-soft'" @click="selectReport('snapshot')">Situación financiera y resultados</button>
       <button type="button" :aria-pressed="activeReport === 'income'" class="rounded-lg px-3 py-2 text-sm font-medium" :class="activeReport === 'income' ? 'bg-soft text-brand' : 'text-muted hover:bg-soft'" @click="selectReport('income')">Estado de Resultados Integrales</button>
+      <button type="button" :aria-pressed="activeReport === 'niif18'" class="rounded-lg px-3 py-2 text-sm font-medium" :class="activeReport === 'niif18' ? 'bg-soft text-brand' : 'text-muted hover:bg-soft'" @click="selectReport('niif18')">Resultados NIIF 18</button>
       <button type="button" :aria-pressed="activeReport === 'equity'" class="rounded-lg px-3 py-2 text-sm font-medium"
         :class="activeReport === 'equity' ? 'bg-soft text-brand' : 'text-muted hover:bg-soft'"
         @click="selectReport('equity')">Cambios en el Patrimonio</button>
@@ -267,6 +269,7 @@ watch(() => props.activeCompanyId, () => {
       <button type="button" :aria-pressed="activeReport === 'cash-flow'" class="rounded-lg px-3 py-2 text-sm font-medium" :class="activeReport === 'cash-flow' ? 'bg-soft text-brand' : 'text-muted hover:bg-soft'" @click="selectReport('cash-flow')">Flujo de efectivo</button>
     </nav>
     <CashFlowStatementView v-if="activeReport === 'cash-flow'" :active-company-id="activeCompanyId" :company-name="companyName" :company-tax-id="companyTaxId" :can-configure-cash-flow="canConfigureCashFlow" :get-access-token="getAccessToken" />
+    <Niif18IncomeSheet v-if="activeReport === 'niif18'" :active-company-id="activeCompanyId" :get-access-token="getAccessToken" :as-of="asOf" />
   <div v-show="activeReport === 'snapshot' || activeReport === 'income'" class="space-y-5">
     <header class="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-5">
       <div class="flex items-start gap-3">
