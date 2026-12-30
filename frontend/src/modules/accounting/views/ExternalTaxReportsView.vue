@@ -11,7 +11,7 @@ import { formatExactLocalAmount } from '../utils/formatExactLocalAmount';
 const props = defineProps<{ activeCompanyId: CompanyId; getAccessToken: () => string | null; canEdit: boolean }>();
 const emit = defineEmits<{ (e: 'calendar'): void }>();
 const client = new AccountingApiClient('', { getActiveCompanyId: () => props.activeCompanyId, getAccessToken: props.getAccessToken });
-const tab = ref<'daot' | 'pdb' | 'ple-sire'>('daot');
+const tab = ref<'daot' | 'pdb' | 'ple-sire' | 'sfmb'>('daot');
 const year = ref(Number(peruAccountingDate().slice(0, 4)) >= 2027 ? '2026' : '2025');
 const years = ['2026','2025'].map((value) => ({ value, label: value }));
 const prior = new Date(peruAccountingDate().slice(0, 7) + '-01T00:00:00Z');
@@ -22,6 +22,27 @@ const pleNotice = ref('');
 const sireModule = ref<'purchases' | 'sales'>('purchases');
 const sireProposal = ref('');
 const sireResult = ref<any>(null);
+const sfmbMonth = ref(prior.toISOString().slice(0, 7));
+const sfmbData = ref<any>(null);
+const sfmbNotice = ref('');
+const sfmbAppTypes = [
+  { value: 'COMPENSACION_IR', label: 'Compensación IR' },
+  { value: 'COMPENSACION_OTROS', label: 'Compensación otros tributos' },
+  { value: 'DEVOLUCION', label: 'Devolución (FV 1649 / 4949)' },
+] as const;
+const sfmbAppStatuses = [
+  { value: 'BORRADOR', label: 'Borrador' },
+  { value: 'ENVIADO', label: 'Enviado a SUNAT' },
+  { value: 'OBSERVADO', label: 'Observado' },
+  { value: 'APROBADO', label: 'Aprobado' },
+  { value: 'COBRADO', label: 'Cobrado / Aplicado' },
+  { value: 'ANULADO', label: 'Anulado' },
+] as const;
+const sfmbModeLabels: Record<string, string> = {
+  LOCAL_ONLY: 'Solo ventas locales · Crédito fiscal arrastrable (SFMB no aplica)',
+  MIXED_EXPORTER: 'Exportadora mixta (ventas locales + exportaciones)',
+  PURE_EXPORTER: 'Exportadora pura',
+};
 const pleBooks = [
   { code: '050100', label: 'Libro Diario 5.1' },
   { code: '060100', label: 'Libro Mayor 6.1' },
@@ -185,6 +206,37 @@ function runSireReconcile() {
   });
 }
 
+function loadSfmb() {
+  sfmbNotice.value = '';
+  void run(async () => {
+    sfmbData.value = await client.fetchSfmb(sfmbMonth.value);
+  });
+}
+
+function addSfmbApplication() {
+  if (!sfmbData.value) return;
+  sfmbData.value.applications.push({
+    type: 'DEVOLUCION',
+    status: 'BORRADOR',
+    amount: '0.00',
+    form_code: 'FV 1649',
+    reference: '',
+  });
+}
+
+function saveSfmb() {
+  if (!sfmbData.value || !props.canEdit) return;
+  sfmbNotice.value = '';
+  void run(async () => {
+    sfmbData.value = await client.saveSfmb(sfmbMonth.value, {
+      expected_revision: sfmbData.value.revision,
+      inputs: sfmbData.value.inputs,
+      applications: sfmbData.value.applications,
+    });
+    sfmbNotice.value = `Determinación SFE/SFMB guardada (revisión ${sfmbData.value.revision}).`;
+  });
+}
+
 loadDaot();
 </script>
 
@@ -199,6 +251,8 @@ loadDaot();
           :aria-pressed="tab === 'pdb'" :disabled="busy" @click="tab = 'pdb'">PDB Exportadores</button>
         <button type="button" class="ui-btn ui-btn-sm" :class="tab === 'ple-sire' ? 'ui-btn-primary' : 'ui-btn-ghost'"
           :aria-pressed="tab === 'ple-sire'" :disabled="busy" @click="tab = 'ple-sire'">PLE y SIRE</button>
+        <button type="button" class="ui-btn ui-btn-sm" :class="tab === 'sfmb' ? 'ui-btn-primary' : 'ui-btn-ghost'"
+          :aria-pressed="tab === 'sfmb'" :disabled="busy" @click="tab = 'sfmb'; if (!sfmbData) loadSfmb()">SFE / SFMB</button>
       </div>
     </header>
     <p v-if="busy" role="status" class="text-sm text-muted">Procesando el reporte…</p>
@@ -413,6 +467,87 @@ loadDaot();
               </li>
             </ul>
           </div>
+        </template>
+      </section>
+    </template>
+
+    <template v-if="tab === 'sfmb'">
+      <section class="space-y-3 rounded-lg border border-line bg-surf p-4">
+        <div class="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 class="font-semibold">IGV, Saldo a Favor del Exportador (SFE) y SFMB</h2>
+            <p class="text-xs text-muted">Determinación preliminar por periodo (Art. 33–35 TUO IGV, DS 126-94-EF). No registra asientos automáticos de caja ni equivale a declaración oficial.</p>
+          </div>
+          <div class="flex flex-wrap items-end gap-2">
+            <label class="ui-label">Periodo
+              <input v-model="sfmbMonth" type="month" :disabled="busy" class="w-full" @change="loadSfmb">
+            </label>
+            <button type="button" class="ui-btn ui-btn-secondary ui-btn-sm" :disabled="busy" @click="loadSfmb">Consultar</button>
+          </div>
+        </div>
+        <p v-if="sfmbNotice" role="status" class="text-sm text-pos">{{ sfmbNotice }}</p>
+
+        <template v-if="sfmbData">
+          <div v-if="sfmbData.result" class="space-y-2 rounded-md border border-line bg-soft p-3">
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <span class="rounded bg-surf px-2 py-1 font-semibold">{{ sfmbModeLabels[sfmbData.result.regime_mode] ?? sfmbData.result.regime_mode }}</span>
+              <span class="text-muted">Revisión {{ sfmbData.revision }}</span>
+              <span v-if="sfmbData.result.review_status === 'PENDING_SERVICE_REGISTRY_REVIEW'" class="font-semibold text-warn">
+                Pendiente validar inscripción en Registro de Exportadores de Servicios
+              </span>
+            </div>
+            <dl class="grid grid-cols-2 gap-2 text-sm lg:grid-cols-4">
+              <div><dt class="text-xs text-muted">Aplicado a IGV local</dt><dd class="font-semibold tabular-nums">{{ money(sfmbData.result.applied_to_local_igv) }}</dd></div>
+              <div><dt class="text-xs text-muted">{{ sfmbData.result.regime_mode === 'LOCAL_ONLY' ? 'Crédito fiscal arrastrable' : 'SFMB determinado' }}</dt>
+                <dd class="font-semibold tabular-nums">{{ money(sfmbData.result.regime_mode === 'LOCAL_ONLY' ? sfmbData.result.igv_credito_arrastrable : sfmbData.result.sfmb_determinado) }}</dd></div>
+              <div><dt class="text-xs text-muted">Límite ajustado ({{ sfmbData.inputs.igv_rate }}%)</dt><dd class="font-semibold tabular-nums">{{ money(sfmbData.result.limit_adjusted) }}</dd></div>
+              <div><dt class="text-xs text-muted">SFMB dentro del límite</dt><dd class="font-semibold text-brand tabular-nums">{{ money(sfmbData.result.sfmb_dentro_limite) }}</dd></div>
+              <div><dt class="text-xs text-muted">Reservado / Aplicado</dt><dd class="font-semibold tabular-nums">{{ money(sfmbData.result.sfmb_reserved_or_applied) }}</dd></div>
+              <div><dt class="text-xs text-muted">Disponible por aplicar</dt><dd class="font-semibold text-pos tabular-nums">{{ money(sfmbData.result.sfmb_available_to_apply) }}</dd></div>
+              <div><dt class="text-xs text-muted">SFE arrastrado</dt><dd class="font-semibold tabular-nums">{{ money(sfmbData.result.sfe_arrastrado) }}</dd></div>
+              <div><dt class="text-xs text-muted">Límite no utilizado</dt><dd class="font-semibold tabular-nums">{{ money(sfmbData.result.unused_limit_carryover) }}</dd></div>
+            </dl>
+          </div>
+
+          <form class="space-y-4" @submit.prevent="saveSfmb">
+            <fieldset :disabled="!canEdit || busy" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <label class="ui-label">Tasa IGV+IPM (%)<input v-model.trim="sfmbData.inputs.igv_rate" inputmode="decimal" class="w-full" required></label>
+              <label class="ui-label">IGV bruto ventas locales (S/)<input v-model.trim="sfmbData.inputs.igv_bruto_local" inputmode="decimal" class="w-full" required></label>
+              <label class="ui-label">Crédito fiscal elegible del mes (S/)<input v-model.trim="sfmbData.inputs.credit_eligible_current" inputmode="decimal" class="w-full" required></label>
+              <label class="ui-label">Arrastre SFE/crédito anterior (S/)<input v-model.trim="sfmbData.inputs.prior_sfe_carryover" inputmode="decimal" class="w-full" required></label>
+              <label class="ui-label">Exportaciones bienes FOB/DAM (S/)<input v-model.trim="sfmbData.inputs.export_goods_fob" inputmode="decimal" class="w-full" required></label>
+              <label class="ui-label">Exportaciones servicios computables (S/)<input v-model.trim="sfmbData.inputs.export_services_amount" inputmode="decimal" class="w-full" required></label>
+              <label class="ui-label">Límite no utilizado anterior (S/)<input v-model.trim="sfmbData.inputs.prior_unused_limit" inputmode="decimal" class="w-full" required></label>
+              <label class="ui-label">Sustento del periodo<input v-model.trim="sfmbData.inputs.reference" maxlength="500" class="w-full"></label>
+              <label class="flex items-center gap-2 text-xs sm:col-span-2">
+                <input v-model="sfmbData.inputs.service_registry_verified" type="checkbox">
+                Inscripción en Registro de Exportadores de Servicios verificada (cuando aplique)
+              </label>
+            </fieldset>
+
+            <div class="space-y-2 border-t border-line pt-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h3 class="text-sm font-semibold">Solicitudes de devolución y compensaciones ({{ sfmbData.applications.length }})</h3>
+                <button v-if="canEdit" type="button" class="ui-btn ui-btn-secondary ui-btn-sm" :disabled="busy" @click="addSfmbApplication">
+                  <Plus class="size-4" aria-hidden="true" /> Agregar trámite
+                </button>
+              </div>
+              <div v-for="(app, idx) in sfmbData.applications" :key="idx" class="grid gap-2 rounded-md border border-line p-3 sm:grid-cols-12">
+                <div class="sm:col-span-3"><label class="ui-label">Tipo</label><UiSelect v-model="app.type" :options="sfmbAppTypes" :disabled="!canEdit || busy" /></div>
+                <div class="sm:col-span-2"><label class="ui-label">Estado</label><UiSelect v-model="app.status" :options="sfmbAppStatuses" :disabled="!canEdit || busy" /></div>
+                <label class="ui-label sm:col-span-2">Importe (S/)<input v-model.trim="app.amount" inputmode="decimal" :disabled="!canEdit || busy" class="w-full" required></label>
+                <label class="ui-label sm:col-span-2">Formulario<input v-model.trim="app.form_code" maxlength="40" :disabled="!canEdit || busy" class="w-full" required></label>
+                <div class="flex items-end gap-1 sm:col-span-3">
+                  <label class="ui-label flex-1">Constancia / Ref.<input v-model.trim="app.reference" maxlength="250" :disabled="!canEdit || busy" class="w-full" required></label>
+                  <button v-if="canEdit" type="button" class="ui-btn ui-btn-ghost ui-btn-sm" aria-label="Quitar trámite" @click="sfmbData.applications.splice(idx, 1)">
+                    <Trash2 class="size-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <button v-if="canEdit" type="submit" class="ui-btn ui-btn-primary ui-btn-sm" :disabled="busy">Calcular y guardar determinación</button>
+          </form>
         </template>
       </section>
     </template>

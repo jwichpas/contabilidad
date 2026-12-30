@@ -196,6 +196,13 @@ Route::prefix('v1')->group(function (): void {
                 ->name('api.v1.accounting.sunat-f6.ple');
             Route::post('/accounting/sunat-f6/sire-reconcile', [\App\Http\Controllers\Api\V1\Accounting\SunatPleController::class, 'reconcileSire'])
                 ->name('api.v1.accounting.sunat-f6.sire-reconcile');
+            Route::get('/accounting/sunat-f6/sfmb/{month}', [\App\Http\Controllers\Api\V1\Accounting\SfmbDeterminationController::class, 'show'])
+                ->where('month', '20[0-9]{2}-(0[1-9]|1[0-2])')
+                ->name('api.v1.accounting.sunat-f6.sfmb.show');
+            Route::put('/accounting/sunat-f6/sfmb/{month}', [\App\Http\Controllers\Api\V1\Accounting\SfmbDeterminationController::class, 'save'])
+                ->where('month', '20[0-9]{2}-(0[1-9]|1[0-2])')
+                ->middleware(RequireCompanyRole::class.':ADMIN,CHIEF_ACCOUNTANT,ACCOUNTANT')
+                ->name('api.v1.accounting.sunat-f6.sfmb.save');
 
             Route::prefix('/accounting/daot/{year}')->where(['year' => '[0-9]{4}'])->group(function (): void {
                 Route::get('/', [DaotReportController::class, 'show']);

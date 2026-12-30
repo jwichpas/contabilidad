@@ -677,6 +677,19 @@ export class AccountingApiClient {
     return result.data;
   }
 
+  public async fetchSfmb(month: string): Promise<any> {
+    const result = await this.request<{ data: any }>(`/api/v1/accounting/sunat-f6/sfmb/${month}`, { method: 'GET' });
+    return result.data;
+  }
+
+  public async saveSfmb(month: string, payload: Record<string, unknown>): Promise<any> {
+    const result = await this.request<{ data: any }>(`/api/v1/accounting/sunat-f6/sfmb/${month}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    return result.data;
+  }
+
   public async buildPdb(month: string, documents: PdbInput[], includeFiles: boolean): Promise<PdbReport> {
     return (await this.request<{ data: PdbReport }>(`/api/v1/accounting/pdb-exportadores/${month}`, {
       method: 'POST', body: JSON.stringify({ include_files: includeFiles, documents }),
