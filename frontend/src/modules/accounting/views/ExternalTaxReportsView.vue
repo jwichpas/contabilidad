@@ -11,12 +11,23 @@ import { formatExactLocalAmount } from '../utils/formatExactLocalAmount';
 const props = defineProps<{ activeCompanyId: CompanyId; getAccessToken: () => string | null; canEdit: boolean }>();
 const emit = defineEmits<{ (e: 'calendar'): void }>();
 const client = new AccountingApiClient('', { getActiveCompanyId: () => props.activeCompanyId, getAccessToken: props.getAccessToken });
-const tab = ref<'daot' | 'pdb'>('daot');
+const tab = ref<'daot' | 'pdb' | 'ple-sire'>('daot');
 const year = ref(Number(peruAccountingDate().slice(0, 4)) >= 2027 ? '2026' : '2025');
 const years = ['2026','2025'].map((value) => ({ value, label: value }));
 const prior = new Date(peruAccountingDate().slice(0, 7) + '-01T00:00:00Z');
 prior.setUTCDate(0);
 const month = ref(prior.toISOString().slice(0, 7));
+const pleMonth = ref(prior.toISOString().slice(0, 7));
+const pleNotice = ref('');
+const sireModule = ref<'purchases' | 'sales'>('purchases');
+const sireProposal = ref('');
+const sireResult = ref<any>(null);
+const pleBooks = [
+  { code: '050100', label: 'Libro Diario 5.1' },
+  { code: '060100', label: 'Libro Mayor 6.1' },
+  { code: '080100', label: 'Registro de Compras 8.1' },
+  { code: '140100', label: 'Registro de Ventas 14.1' },
+] as const;
 const page = ref(1);
 const scope = ref('all');
 const busy = ref(false);
@@ -152,6 +163,28 @@ function downloadPdb(file: PdbReport['files'][number]) {
   saveFile(new Blob([bytes], { type: 'application/octet-stream' }), file.name);
 }
 
+function downloadPle(book: '050100' | '060100' | '080100' | '140100') {
+  pleNotice.value = '';
+  void run(async () => {
+    const { blob, filename, rowCount } = await client.downloadSunatPle(book, pleMonth.value);
+    saveFile(blob, filename);
+    pleNotice.value = `Archivo ${filename} descargado (${rowCount} líneas).`;
+  });
+}
+
+function loadSireFile(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0];
+  if (!file) return;
+  void file.text().then((text) => { sireProposal.value = text; });
+}
+
+function runSireReconcile() {
+  if (!sireProposal.value.trim()) return;
+  void run(async () => {
+    sireResult.value = await client.reconcileSire(sireModule.value, pleMonth.value.replace('-', ''), sireProposal.value);
+  });
+}
+
 loadDaot();
 </script>
 
@@ -164,6 +197,8 @@ loadDaot();
           :aria-pressed="tab === 'daot'" :disabled="busy" @click="tab = 'daot'">DAOT</button>
         <button type="button" class="ui-btn ui-btn-sm" :class="tab === 'pdb' ? 'ui-btn-primary' : 'ui-btn-ghost'"
           :aria-pressed="tab === 'pdb'" :disabled="busy" @click="tab = 'pdb'">PDB Exportadores</button>
+        <button type="button" class="ui-btn ui-btn-sm" :class="tab === 'ple-sire' ? 'ui-btn-primary' : 'ui-btn-ghost'"
+          :aria-pressed="tab === 'ple-sire'" :disabled="busy" @click="tab = 'ple-sire'">PLE y SIRE</button>
       </div>
     </header>
     <p v-if="busy" role="status" class="text-sm text-muted">Procesando el reporte…</p>
@@ -297,6 +332,88 @@ loadDaot();
           </div>
           <button type="button" class="ui-btn ui-btn-ghost" @click="supplement = supplement.filter((item) => item.id !== row.id)"><Trash2 class="size-4" /> Quitar datos</button>
         </fieldset>
+      </section>
+    </template>
+
+    <template v-if="tab === 'ple-sire'">
+      <section class="space-y-3 rounded-lg border border-line bg-surf p-4">
+        <div class="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 class="font-semibold">Libros Electrónicos PLE (TXT SUNAT)</h2>
+            <p class="text-xs text-muted">Genera archivos TXT con nomenclatura oficial LE&#123;RUC&#125;&#123;AAAAMM&#125;00&#123;LIBRO&#125;001&#123;1|0&#125;11.txt desde asientos contabilizados.</p>
+          </div>
+          <label class="ui-label">Periodo
+            <input v-model="pleMonth" type="month" :disabled="busy" class="w-full">
+          </label>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button v-for="book in pleBooks" :key="book.code" type="button" class="ui-btn ui-btn-secondary ui-btn-sm"
+            :disabled="busy" @click="downloadPle(book.code)">
+            <Download class="size-4" aria-hidden="true" /> {{ book.label }}
+          </button>
+        </div>
+        <p v-if="pleNotice" role="status" class="text-sm text-pos">{{ pleNotice }}</p>
+      </section>
+
+      <section class="space-y-3 rounded-lg border border-line bg-surf p-4">
+        <div>
+          <h2 class="font-semibold">Conciliación SIRE (RCE / RVIE)</h2>
+          <p class="text-xs text-muted">Compara la propuesta SIRE de SUNAT (archivo .txt/.csv delimitado por |) contra los registros tributarios contabilizados del periodo {{ pleMonth }}.</p>
+        </div>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label for="sire-module" class="ui-label">Registro SIRE</label>
+            <UiSelect id="sire-module" v-model="sireModule" :options="[{ value: 'purchases', label: 'Compras · RCE' }, { value: 'sales', label: 'Ventas · RVIE' }]" :disabled="busy" />
+          </div>
+          <label class="ui-label">Cargar archivo TXT/CSV de propuesta SIRE
+            <input type="file" accept=".txt,.csv" :disabled="busy" class="w-full text-xs" @change="loadSireFile">
+          </label>
+        </div>
+        <label class="ui-label">Contenido de la propuesta SIRE (o pegue líneas tipo|serie|numero|ruc|fecha|base|igv|total)
+          <textarea v-model="sireProposal" rows="5" :disabled="busy" class="w-full font-mono text-xs"
+            placeholder="01|F001|0000123|20100047218|12/10/2026|1000.00|180.00|1180.00"></textarea>
+        </label>
+        <button type="button" class="ui-btn ui-btn-primary ui-btn-sm" :disabled="busy || !sireProposal.trim()" @click="runSireReconcile">
+          Conciliar propuesta SIRE
+        </button>
+
+        <template v-if="sireResult">
+          <div class="grid grid-cols-2 gap-2 lg:grid-cols-5">
+            <div class="rounded-md border border-line bg-soft p-3"><p class="text-xs text-muted">Coinciden</p><p class="font-semibold text-pos">{{ sireResult.summary.matched_count }}</p></div>
+            <div class="rounded-md border border-line bg-soft p-3"><p class="text-xs text-muted">Diferencia importe</p><p class="font-semibold text-warn">{{ sireResult.summary.mismatch_count }}</p></div>
+            <div class="rounded-md border border-line bg-soft p-3"><p class="text-xs text-muted">Solo en SIRE</p><p class="font-semibold text-neg">{{ sireResult.summary.only_in_sire_count }}</p></div>
+            <div class="rounded-md border border-line bg-soft p-3"><p class="text-xs text-muted">Solo en ERP</p><p class="font-semibold text-neg">{{ sireResult.summary.only_in_erp_count }}</p></div>
+            <div class="rounded-md border border-line bg-soft p-3"><p class="text-xs text-muted">Diferencia total</p><p class="font-semibold tabular-nums">{{ money(sireResult.summary.difference_total) }}</p></div>
+          </div>
+
+          <div v-if="sireResult.mismatches.length" class="space-y-1">
+            <h3 class="text-sm font-semibold">Comprobantes con diferencia de importe ({{ sireResult.mismatches.length }})</h3>
+            <ul class="divide-y divide-line text-xs">
+              <li v-for="row in sireResult.mismatches" :key="row.key" class="flex flex-wrap justify-between gap-2 py-1.5 tabular-nums">
+                <span>{{ row.document }} · RUC {{ row.tax_id }} (Asiento {{ row.entry_number }})</span>
+                <span>SIRE {{ money(row.sire_total) }} vs ERP {{ money(row.erp_total) }} (Dif. {{ money(row.diff_total) }})</span>
+              </li>
+            </ul>
+          </div>
+          <div v-if="sireResult.only_in_sire.length" class="space-y-1">
+            <h3 class="text-sm font-semibold">Solo en propuesta SIRE ({{ sireResult.only_in_sire.length }})</h3>
+            <ul class="divide-y divide-line text-xs">
+              <li v-for="row in sireResult.only_in_sire" :key="row.key" class="flex flex-wrap justify-between gap-2 py-1.5 tabular-nums">
+                <span>{{ row.document }} · RUC {{ row.tax_id }} · {{ row.issue_date }}</span>
+                <span>{{ money(row.total) }}</span>
+              </li>
+            </ul>
+          </div>
+          <div v-if="sireResult.only_in_erp.length" class="space-y-1">
+            <h3 class="text-sm font-semibold">Solo en registros locales ERP ({{ sireResult.only_in_erp.length }})</h3>
+            <ul class="divide-y divide-line text-xs">
+              <li v-for="row in sireResult.only_in_erp" :key="row.key" class="flex flex-wrap justify-between gap-2 py-1.5 tabular-nums">
+                <span>{{ row.document }} · RUC {{ row.tax_id }} (Asiento {{ row.entry_number }})</span>
+                <span>{{ money(row.total) }}</span>
+              </li>
+            </ul>
+          </div>
+        </template>
       </section>
     </template>
   </div>

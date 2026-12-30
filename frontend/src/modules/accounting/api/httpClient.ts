@@ -654,6 +654,29 @@ export class AccountingApiClient {
     return response.blob();
   }
 
+  public async downloadSunatPle(book: '050100' | '060100' | '080100' | '140100', month: string) {
+    const response = await fetch(`${this.baseUrl}/api/v1/accounting/sunat-f6/ple/${book}/${month}`, {
+      headers: this.buildHeaders(true, this.authContext.getAccessToken()),
+    });
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({}));
+      throw new ApiHttpError(response.status, detail.message ?? 'No se pudo generar el archivo PLE.', detail.errors);
+    }
+    return {
+      blob: await response.blob(),
+      filename: /filename="?([^";]+)"?/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? `PLE-${book}-${month}.txt`,
+      rowCount: Number(response.headers.get('X-PLE-Row-Count') ?? '0'),
+    };
+  }
+
+  public async reconcileSire(module: 'purchases' | 'sales', period: string, proposalText: string): Promise<any> {
+    const result = await this.request<{ data: any }>('/api/v1/accounting/sunat-f6/sire-reconcile', {
+      method: 'POST',
+      body: JSON.stringify({ module, period, proposal_text: proposalText }),
+    });
+    return result.data;
+  }
+
   public async buildPdb(month: string, documents: PdbInput[], includeFiles: boolean): Promise<PdbReport> {
     return (await this.request<{ data: PdbReport }>(`/api/v1/accounting/pdb-exportadores/${month}`, {
       method: 'POST', body: JSON.stringify({ include_files: includeFiles, documents }),
