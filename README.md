@@ -1,24 +1,5 @@
-> **Flujo de efectivo · 05/11/2026:** reporte preliminar por método directo en **Estados financieros → Flujo de efectivo**. Incluye actividades, conciliación, detalle paginado, transferencias, extornos y partidas pendientes de clasificación. Calculador PHP **19/19 PASS**; frontend **62/62 y build PASS**. Pruebas HTTP Laravel/Neon DEV pendientes. [Contrato, reglas y validación](docs/ESTADO-FLUJO-EFECTIVO.md).
 
-> **F3.3 · Áreas en partidas (24/10/2026):** área organizativa opcional y área de flujo según requisito de cuenta, validación tenant/estado/categoría y conservación en extorno. Frontend **33/33 pruebas y build PASS**; nueva migración y pruebas Laravel pendientes. [Alcance y validación](docs/F3-3-AREAS-EN-PARTIDAS.md). Avance: **8/32 (25%)**.
-
-> **F3.3 · Anexos en partidas (24/10/2026):** implementados selector por partida, validación por tipo de cuenta/empresa/estado, referencia histórica y copia en extorno. Frontend **30/30 pruebas y build PASS**; Feature **4/4 PASS, 29 aserciones (144,19 s)** según ejecución manual del usuario. Unit PHP y aceptación visual completa pendientes. [Instalación, alcance y aceptación](docs/F3-3-ANEXOS-EN-PARTIDAS.md). Avance oficial sin cambios: **8/32 (25%)**.
-
-> **Estado vigente — 23/10/2026.** Desarrollo en **Neon PostgreSQL 18, rama `contabilidad-dev`**. Avance oficial **8/32 actividades (25%)**; F3.3 continúa pendiente de aceptación funcional de maestros y escenarios. Historial fiscal Vue `#historial-fiscal`: **24/24 pruebas y build PASS**, según ejecución manual aportada por el usuario. [Plan maestro vigente](README-PLAN-MAESTRO.md#10-checklist-de-seguimiento).
-
-> **F2.2 — 22/10/2026:** idempotencia de asientos implementada. **PASS de Docker PG18 (20 migraciones), concurrencia, RLS, TypeScript, 16/16 pruebas Vue y build.** La migración aditiva **ya está instalada y verificada en Neon DEV (22 migraciones, 3 DRAFT, 0 ACTIVE, 0 asientos/recibos)**. **APROBADO F2.2:** HTTP 201/200/409 con Sanctum/app_backend real Neon, extorno y ROLLBACK; cero registros de movimientos persistidos. Checklist **6/32 (19%)**. **Pendiente distinto:** ajustar drivers CACHE_STORE/SESSION_DRIVER/QUEUE_CONNECTION en el `.env` local para operar API sin el harness. [Estado y prueba manual](docs/F2-2-IDEMPOTENCIA-POST.md).
-
-> **Pruebas manuales exclusivamente.** Por decisión del proyecto se eliminaron los workflows de GitHub Actions. Compilación, tests, migraciones y auditorías se ejecutan localmente con evidencia documentada en [Validación manual y evidencias](docs/VALIDACION-MANUAL-Y-EVIDENCIAS.md). GitHub permanece como repositorio `main`, sin ramas adicionales para estas pruebas.
-
-> **Base de respaldo histórica:** Supabase `contabilidad-database` (PostgreSQL 17) perteneció a la etapa anterior de desarrollo; su simulacro de restauración de `public` no certifica recuperación integral de producción. La continuación operativa se hace en Neon DEV y la migración definitiva no se ejecuta sin una restauración y reconciliación verificadas. [Historial](docs/HISTORIAL-PLAN-MAESTRO-2026-10.md).
-
-<div align="center">
-
-# Sistema de Gestión Contable y Financiero Bimonetario (ERP Clean Room)
-
-> **F3.3 · Centros de costo (23/10/2026):** nueva pantalla `#centros-costo` y gestión Laravel auditada. Frontend **27/27 tests y build PASS**; Feature PostgreSQL **10/10 PASS, 105 aserciones**; aceptación funcional completa pendiente. [Contrato y validación](docs/F3-3-CENTROS-COSTO.md). No requiere migraciones; avance oficial 8/32 (25%).
-
-#**Acceso DEMO Neon DEV:** ya existen tres cuentas de prueba, pero sus contraseñas no se publican. Para generar una contraseña personal del administrador de desarrollo sin crear usuarios, consulta [Acceso inicial DEMO — ContaPerú](docs/ACCESO-DEMO-NEON-DEV.md).
+# Sistema de Gestión Contable y Financiero Bimonetario
 
 ## Transaccionalidad de Alta Precisión · Normativa Oficial SUNAT, PCGE 2026 y NIIF 18 / NIIF 19
 **Aislamiento Multi-Tenant de Dos Capas con PostgreSQL Row Level Security (RLS) y Tipado Numérico Fuerte Anti-Flotantes.**
@@ -58,19 +39,6 @@
 
 </div>
 
-> 🗄️ **Política de base de datos:** [Laravel es el único gestor de migraciones y cambios de estructura](docs/ARQUITECTURA-BD-LARAVEL.md). Entorno operativo de desarrollo: **Neon PG18 / `contabilidad-dev`**; no ejecutar `migrate:fresh` ni cargas destructivas. Ver [plan maestro](README-PLAN-MAESTRO.md).
-
-> 🔎 **Diagnóstico y validación actual:** [Matriz funcional histórica](docs/FASE-0-MATRIZ-FUNCIONAL.md) · [Procedimiento manual](docs/VALIDACION-MANUAL-Y-EVIDENCIAS.md) · [Checklist actualizado](README-PLAN-MAESTRO.md#10-checklist-de-seguimiento). El motor F2.3b–h está probado, pero los hitos de recuperación y aceptación de producción siguen pendientes.
-
-> 📊 **Tributación de exportadores (diseño F6.4, no implementado):** [SFE y Saldo a Favor Materia del Beneficio — normativa SUNAT, empresas mixtas, límites, devoluciones y pruebas](docs/F6-IGV-SFE-SFMB-EXPORTADORES.md). El motor automático se desarrollará cuando existan documentos tributarios y conciliación de IGV.
-
-> 🏢 **Fase 3 — Asistente Vue de alta implementado en código:** [cinco pasos para crear una empresa](frontend/src/modules/company/views/CompanyOnboardingWizard.vue), con API Laravel, revisión de RUC/CIIU, monedas y copia privada del PCGE. [Especificación y estado](docs/F3-EMPRESAS-SECTORES-Y-LIBROS-SUNAT.md). **Las migraciones y pruebas E2E siguen pendientes**; el cálculo automático de libros SUNAT aún no está implementado.
-
-> **Estado Neon F2 verificado (22/10/2026 UTC):** 17 migraciones y 3 empresas DEMO; 6 áreas y 9 flujos por empresa probados con RLS. Las 3.401 plantillas PCGE y 13 conjuntos globales permanecen sin instalar. [Diagnóstico, comandos seguros y pendientes](docs/F2-CATALOGOS-NEON-ESTADO-VERIFICADO.md). No usar `db:seed` general.\n\n> 📌 **Plan maestro y seguimiento del proyecto:** [README-PLAN-MAESTRO.md](README-PLAN-MAESTRO.md) — 9 fases (F0–F8), hoja de ruta estimada, 4 hitos, criterios de aprobación y checklist de 27 actividades. **Fase 0 EN PROGRESO (sin tareas aprobadas).** Desarrollo exclusivamente sobre la base `contabilidad-database`, sin base aislada. [Diagnóstico y riesgos](docs/FASE-0-DIAGNOSTICO.md).
-
-> ⚠️ **Seguridad de desarrollo:** La contraseña literal incluida anteriormente en `backend/phpunit.xml` fue retirada del archivo actual. **Falta rotarla** en Supabase y actualizar las conexiones; la contraseña anterior permanece potencialmente visible en el historial Git. No guardar contraseñas en el repositorio.
-
----
 
 ## ⚡ Quick Start / Instalación Rápida
 
