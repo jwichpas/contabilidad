@@ -12,6 +12,72 @@ const year = ref(new Date().getFullYear());
 const profiles = ref<readonly CompanyFiscalProfile[]>([]);
 const loading = ref(false), saving = ref(false), editing = ref(false), confirmed = ref(false);
 const error = ref(''), success = ref(''), formError = ref('');
+const frameworkData = ref<any>(null);
+const frameworkError = ref(''), frameworkSuccess = ref(''), frameworkSaving = ref(false);
+const frameworkForm = reactive({
+  framework_code: 'NIIF_PYMES',
+  edition_code: '2015',
+  early_adoption: false,
+  niif_18_enabled: false,
+  niif_19_enabled: false,
+  annual_revenue_uit: '500.00',
+  has_public_accountability: false,
+  is_eligible_subsidiary: false,
+  approval_reference: '',
+});
+const frameworkEditions = computed(() => {
+  const fw = frameworkData.value?.catalog?.[frameworkForm.framework_code];
+  return fw ? Object.entries(fw.editions as Record<string, { label: string }>) : [];
+});
+async function loadFramework(): Promise<void> {
+  frameworkError.value = '';
+  try {
+    const res = await api.value.fetchAccountingFramework(year.value);
+    frameworkData.value = res;
+    if (res.active) {
+      frameworkForm.framework_code = res.active.framework_code;
+      frameworkForm.edition_code = res.active.edition_code;
+      frameworkForm.early_adoption = !!res.active.early_adoption;
+      frameworkForm.niif_18_enabled = !!res.active.niif_18_enabled;
+      frameworkForm.niif_19_enabled = !!res.active.niif_19_enabled;
+      frameworkForm.annual_revenue_uit = res.active.assessment?.annual_revenue_uit ?? '500.00';
+      frameworkForm.has_public_accountability = !!res.active.assessment?.has_public_accountability;
+      frameworkForm.is_eligible_subsidiary = !!res.active.assessment?.is_eligible_subsidiary;
+      frameworkForm.approval_reference = res.active.approval_reference ?? '';
+    } else if (res.recommendation) {
+      frameworkForm.framework_code = res.recommendation.recommended_framework;
+      frameworkForm.edition_code = res.recommendation.recommended_edition;
+    }
+  } catch (e) {
+    frameworkError.value = explain(e);
+  }
+}
+function onFrameworkCodeChange(): void {
+  const first = frameworkEditions.value[0]?.[0];
+  if (first) frameworkForm.edition_code = first;
+  if (frameworkForm.framework_code !== 'NIIF_COMPLETAS') {
+    frameworkForm.niif_18_enabled = false;
+    frameworkForm.niif_19_enabled = false;
+  }
+}
+async function saveFramework(): Promise<void> {
+  if (!props.canWrite || frameworkSaving.value || !frameworkData.value) return;
+  frameworkSaving.value = true;
+  frameworkError.value = '';
+  frameworkSuccess.value = '';
+  try {
+    const saved = await api.value.saveAccountingFramework(year.value, {
+      expected_revision: frameworkData.value.revision,
+      ...frameworkForm,
+    });
+    frameworkData.value = saved;
+    frameworkSuccess.value = `Marco contable ${saved.active.framework_code} (${saved.active.edition_code}) guardado · revisión ${saved.revision}.`;
+  } catch (e) {
+    frameworkError.value = explain(e);
+  } finally {
+    frameworkSaving.value = false;
+  }
+}
 let sequence = 0;
 const form = reactive({
   effective_date: '', tax_regime: 'GENERAL' as FiscalTaxRegime, legal_form: 'SAC' as FiscalLegalForm,
@@ -94,8 +160,8 @@ async function save(): Promise<void> {
   } catch (e) { formError.value = explain(e); }
   finally { saving.value = false; }
 }
-watch(() => props.activeCompanyId, () => { ++sequence; editing.value = false; profiles.value = []; void load(); });
-onMounted(() => { void load(); });
+watch(() => props.activeCompanyId, () => { ++sequence; editing.value = false; profiles.value = []; void load(); void loadFramework(); });
+onMounted(() => { void load(); void loadFramework(); });
 </script>
 
 <template>
@@ -106,7 +172,7 @@ onMounted(() => { void load(); });
     </header>
     <div class="flex items-end gap-3 rounded-lg border border-line bg-surface p-4">
       <label class="text-xs">Ejercicio
-        <input v-model.number="year" type="number" min="2000" max="2100" :disabled="saving" class="block w-28 rounded border border-line bg-background p-2" @change="editing = false; load()" />
+        <input v-model.number="year" type="number" min="2000" max="2100" :disabled="saving" class="block w-28 rounded border border-line bg-background p-2" @change="editing = false; load(); loadFramework()" />
       </label>
       <button type="button" class="rounded border border-line px-3 py-2 text-xs" :disabled="loading" @click="load">Actualizar</button>
       <span class="ml-auto text-xs text-muted">{{ profiles.length }} revisiones</span>
@@ -147,5 +213,52 @@ onMounted(() => { void load(); });
         <button type="submit" :disabled="saving || !confirmed" class="rounded bg-brand px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">Guardar revisión auditada</button>
       </div>
     </form>
+
+    <section v-if="frameworkData" class="space-y-3 rounded-lg border border-line bg-surface p-4" aria-label="Marco contable financiero">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-semibold">Marco contable financiero (F7.0 · {{ year }})</h2>
+          <p class="text-xs text-muted">Independiente del régimen tributario. Determina presentación EEFF (NIC 1 / NIIF 18), instrumentos (NIIF 9 / Sec. 11) y costos por préstamos (NIC 23 / Sec. 25).</p>
+        </div>
+        <span class="rounded bg-soft px-2 py-1 text-xs font-semibold">
+          {{ frameworkData.active ? `${frameworkData.active.framework_code} · ${frameworkData.active.edition_code} (Rev. ${frameworkData.revision})` : 'Sin adopción registrada' }}
+        </span>
+      </div>
+      <p v-if="frameworkData.recommendation" class="rounded border border-line bg-background p-2.5 text-xs text-muted">
+        <strong>Recomendación orientativa CNC:</strong> {{ frameworkData.recommendation.recommended_framework }} ({{ frameworkData.recommendation.recommended_edition }}) — {{ frameworkData.recommendation.basis }}
+      </p>
+      <p v-if="frameworkError" role="alert" class="text-xs text-red-600">{{ frameworkError }}</p>
+      <p v-if="frameworkSuccess" role="status" class="text-xs text-emerald-600">{{ frameworkSuccess }}</p>
+      <form class="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-3" @submit.prevent="saveFramework">
+        <label>Marco contable *
+          <select v-model="frameworkForm.framework_code" :disabled="!canWrite || frameworkSaving" class="block w-full rounded border border-line bg-background p-2" @change="onFrameworkCodeChange">
+            <option value="NIIF_COMPLETAS">NIIF Completas</option>
+            <option value="NIIF_PYMES">NIIF para las PYMES</option>
+            <option value="NPIF_PERU">NPIF para Microempresas (Perú)</option>
+          </select>
+        </label>
+        <label>Edición *
+          <select v-model="frameworkForm.edition_code" :disabled="!canWrite || frameworkSaving" class="block w-full rounded border border-line bg-background p-2">
+            <option v-for="[code, meta] in frameworkEditions" :key="code" :value="code">{{ code }} — {{ meta.label }}</option>
+          </select>
+        </label>
+        <label>Ingresos anuales (UIT) *
+          <input v-model.trim="frameworkForm.annual_revenue_uit" inputmode="decimal" :disabled="!canWrite || frameworkSaving" required class="block w-full rounded border border-line bg-background p-2" />
+        </label>
+        <label class="flex items-center gap-2"><input v-model="frameworkForm.has_public_accountability" type="checkbox" :disabled="!canWrite || frameworkSaving" /> Obligación pública de rendir cuentas</label>
+        <label class="flex items-center gap-2"><input v-model="frameworkForm.is_eligible_subsidiary" type="checkbox" :disabled="!canWrite || frameworkSaving" /> Subsidiaria elegible (NIIF 19)</label>
+        <label class="flex items-center gap-2"><input v-model="frameworkForm.early_adoption" type="checkbox" :disabled="!canWrite || frameworkSaving" /> Adopción anticipada sustentada</label>
+        <label class="flex items-center gap-2"><input v-model="frameworkForm.niif_18_enabled" type="checkbox" :disabled="!canWrite || frameworkSaving || frameworkForm.framework_code !== 'NIIF_COMPLETAS'" /> Habilitar presentación NIIF 18</label>
+        <label class="flex items-center gap-2"><input v-model="frameworkForm.niif_19_enabled" type="checkbox" :disabled="!canWrite || frameworkSaving || frameworkForm.framework_code !== 'NIIF_COMPLETAS'" /> Habilitar revelaciones NIIF 19</label>
+        <label class="sm:col-span-2 lg:col-span-3">Sustento de adopción / acuerdo societario *
+          <input v-model.trim="frameworkForm.approval_reference" minlength="5" maxlength="500" :disabled="!canWrite || frameworkSaving" required class="block w-full rounded border border-line bg-background p-2" />
+        </label>
+        <div v-if="canWrite" class="sm:col-span-2 lg:col-span-3">
+          <button type="submit" :disabled="frameworkSaving" class="rounded bg-brand px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">
+            Guardar adopción de marco contable
+          </button>
+        </div>
+      </form>
+    </section>
   </section>
 </template>

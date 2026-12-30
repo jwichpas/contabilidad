@@ -690,6 +690,24 @@ export class AccountingApiClient {
     return result.data;
   }
 
+  public async fetchAccountingFramework(year: number, params?: { annual_revenue_uit?: string; has_public_accountability?: boolean; is_eligible_subsidiary?: boolean }): Promise<any> {
+    const query = new URLSearchParams();
+    if (params?.annual_revenue_uit) query.set('annual_revenue_uit', params.annual_revenue_uit);
+    if (params?.has_public_accountability !== undefined) query.set('has_public_accountability', params.has_public_accountability ? '1' : '0');
+    if (params?.is_eligible_subsidiary !== undefined) query.set('is_eligible_subsidiary', params.is_eligible_subsidiary ? '1' : '0');
+    const qs = query.toString() ? `?${query.toString()}` : '';
+    const result = await this.request<{ data: any }>(`/api/v1/company/accounting-frameworks/${year}${qs}`, { method: 'GET' });
+    return result.data;
+  }
+
+  public async saveAccountingFramework(year: number, payload: Record<string, unknown>): Promise<any> {
+    const result = await this.request<{ data: any }>(`/api/v1/company/accounting-frameworks/${year}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    return result.data;
+  }
+
   public async buildPdb(month: string, documents: PdbInput[], includeFiles: boolean): Promise<PdbReport> {
     return (await this.request<{ data: PdbReport }>(`/api/v1/accounting/pdb-exportadores/${month}`, {
       method: 'POST', body: JSON.stringify({ include_files: includeFiles, documents }),

@@ -436,6 +436,14 @@ Route::prefix('v1')->group(function (): void {
                     ->middleware(RequireCompanyRole::class.':ADMIN,CHIEF_ACCOUNTANT')
                     ->name('api.v1.company.fiscal-profiles.store');
 
+                Route::get('/accounting-frameworks/{year}', [\App\Http\Controllers\Api\V1\Company\CompanyAccountingFrameworkController::class, 'show'])
+                    ->whereNumber('year')
+                    ->name('api.v1.company.accounting-frameworks.show');
+                Route::put('/accounting-frameworks/{year}', [\App\Http\Controllers\Api\V1\Company\CompanyAccountingFrameworkController::class, 'save'])
+                    ->middleware(RequireCompanyRole::class.':ADMIN,CHIEF_ACCOUNTANT')
+                    ->whereNumber('year')
+                    ->name('api.v1.company.accounting-frameworks.save');
+
                 Route::get('/entities', ListEntitiesController::class)
                     ->name('api.v1.company.entities.index');
                 Route::get('/entities/{entityId}', [EntityMasterController::class, 'show'])
