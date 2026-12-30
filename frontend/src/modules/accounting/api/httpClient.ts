@@ -854,6 +854,24 @@ export class AccountingApiClient {
     return result.data;
   }
 
+  public async fetchOpenItems(kind: 'receivables' | 'payables', asOf: string, onlyOpen: boolean): Promise<any> {
+    const qs = `?as_of=${encodeURIComponent(asOf)}&only_open=${onlyOpen ? '1' : '0'}`;
+    const result = await this.request<{ data: any }>(`/api/v1/accounting/open-items/${kind}${qs}`, { method: 'GET' });
+    return result.data;
+  }
+
+  public async downloadOpenItemsCsv(kind: 'receivables' | 'payables', asOf: string, onlyOpen: boolean) {
+    const qs = `?as_of=${encodeURIComponent(asOf)}&only_open=${onlyOpen ? '1' : '0'}`;
+    const response = await fetch(`${this.baseUrl}/api/v1/accounting/open-items/${kind}/csv${qs}`, {
+      headers: this.buildHeaders(true, this.authContext.getAccessToken()),
+    });
+    if (!response.ok) throw new ApiHttpError(response.status, 'No se pudo descargar el reporte CxC/CxP.');
+    return {
+      blob: await response.blob(),
+      filename: /filename="?([^";]+)"?/.exec(response.headers.get('Content-Disposition') ?? '')?.[1],
+    };
+  }
+
   public async saveAnnualTaxClose(year: number, inputs: TaxCloseInputs, expectedRevision: number): Promise<TaxCloseRevision> {
     const result = await this.request<{ data: TaxCloseRevision }>(
       `/api/v1/accounting/annual-tax-close/${year}`,

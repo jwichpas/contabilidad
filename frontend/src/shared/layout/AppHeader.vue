@@ -120,6 +120,8 @@ const activeCompanyIdString = computed<string>({
               ? 'Registro de Ventas · Asientos contables'
               : currentModule === 'bank-reconciliation'
               ? 'Conciliación bancaria · Cuentas 104xxx'
+              : currentModule === 'open-items'
+              ? 'Cuentas por Cobrar y por Pagar · Antigüedad de saldos'
               : currentModule === 'journal'
               ? 'Libro Diario Bimoneda (Vouchers Contables)'
               : currentModule === 'fiscal-periods'

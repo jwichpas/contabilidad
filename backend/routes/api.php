@@ -266,6 +266,13 @@ Route::prefix('v1')->group(function (): void {
                 ->whereNumber('accountId')->where('month', '20[0-9]{2}-(0[1-9]|1[0-2])')
                 ->name('api.v1.accounting.bank-reconciliation.save');
 
+            Route::get('/accounting/open-items/{kind}', [\App\Http\Controllers\Api\V1\Accounting\ReceivablesPayablesController::class, 'index'])
+                ->whereIn('kind', ['receivables', 'payables'])
+                ->name('api.v1.accounting.open-items.index');
+            Route::get('/accounting/open-items/{kind}/csv', [\App\Http\Controllers\Api\V1\Accounting\ReceivablesPayablesController::class, 'csv'])
+                ->whereIn('kind', ['receivables', 'payables'])
+                ->name('api.v1.accounting.open-items.csv');
+
             Route::get('/accounting/annual-tax-close/{year}', [AnnualTaxCloseController::class, 'show'])
                 ->whereNumber('year')->name('api.v1.accounting.annual-tax-close.show');
             Route::get('/accounting/annual-tax-close/{year}/trial-balance', [AnnualTaxCloseController::class, 'trialBalance'])

@@ -86,6 +86,7 @@ const groups = [
     { module: 'purchases', label: 'Registro de compras', icon: ShoppingCart },
     { module: 'sales', label: 'Registro de ventas', icon: Receipt },
     { module: 'bank-reconciliation', label: 'Conciliación bancaria', icon: Landmark },
+    { module: 'open-items', label: 'CxC y CxP', icon: Wallet },
     { module: 'payroll-group', label: 'Gestión de planillas', icon: Users },
     { module: 'exchange-rates', label: 'Tipo de cambio', icon: ArrowLeftRight },
   ] },
