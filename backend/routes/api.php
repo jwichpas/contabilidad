@@ -218,8 +218,11 @@ Route::prefix('v1')->group(function (): void {
                         Route::post('/approval', 'approve');
                         Route::get('/benefits/{benefit}/batch', 'benefitBatchPreview')->whereIn('benefit', ['CTS', 'GRATIFICATION']);
                         Route::post('/benefits/{benefit}/batch', 'saveBenefitBatch')->whereIn('benefit', ['CTS', 'GRATIFICATION']);
+                        Route::post('/posting', 'linkPosting');
+                        Route::post('/rectification', 'rectify');
                         Route::put('/benefits/{worker}/{benefit}', 'benefit')->whereIn('benefit', ['CTS', 'GRATIFICATION']);
-                        Route::get('/exports/{format}', 'download')->whereIn('format', ['jor', 'afp']);
+                        Route::put('/settlements/{worker}', 'settlement');
+                        Route::get('/exports/{format}', 'download')->whereIn('format', ['jor', 'rem', 'afp']);
                     });
                 });
 

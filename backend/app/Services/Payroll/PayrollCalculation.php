@@ -88,6 +88,46 @@ final class PayrollCalculation
             'bonus' => $this->percent($amount, ($input['health'] ?? 'ESSALUD') === 'EPS' ? PayrollParameters::BONUS_EPS : PayrollParameters::ESSALUD)];
     }
 
+    /**
+     * Liquidación de beneficios sociales por cese (CTS trunca, gratificación trunca +
+     * bonificación extraordinaria y vacaciones truncas/pendientes).
+     *
+     * @return array{cts: string, gratification: string, gratification_bonus: string, vacation: string, total: string}
+     */
+    public function settlement(array $input): array
+    {
+        $cts = $this->benefit('CTS', [
+            'base' => $input['base'],
+            'months' => $input['cts_months'],
+            'days' => $input['cts_days'],
+            'previous_gratification' => $input['previous_gratification'] ?? '0',
+        ]);
+        $gratification = $this->benefit('GRATIFICATION', [
+            'base' => $input['base'],
+            'months' => $input['gratification_months'],
+            'days' => $input['gratification_days'],
+            'health' => $input['health'] ?? 'ESSALUD',
+        ]);
+
+        $truncatedDays = $input['vacation_months'] * 30 + $input['vacation_days'];
+        $truncatedVacation = $this->round(bcdiv(bcmul($input['base'], (string) $truncatedDays, 8), '360', 8));
+        $pendingVacation = $this->round(bcdiv(bcmul($input['base'], (string) ($input['pending_vacation_days'] ?? 0), 8), '30', 8));
+        $vacation = bcadd($truncatedVacation, $pendingVacation, 2);
+        $total = bcadd(
+            bcadd($cts['amount'], $gratification['amount'], 2),
+            bcadd($gratification['bonus'], $vacation, 2),
+            2,
+        );
+
+        return [
+            'cts' => $cts['amount'],
+            'gratification' => $gratification['amount'],
+            'gratification_bonus' => $gratification['bonus'],
+            'vacation' => $vacation,
+            'total' => $total,
+        ];
+    }
+
     private function provisions(array $input): array
     {
         $basis = $input['gratification_month'] ? $input['gratification_base'] : '0';

@@ -42,9 +42,42 @@ export type PayrollRow = {
   attendance: WorkInput & PayrollMoneyInput & { worked_days?: number | null; jornada_confirmed?: boolean; input_source?: PayrollInput['input_source'] };
   amounts: Record<string, string>;
 };
+export type PayrollPosting = {
+  journal_entry_id: number;
+  entry_number: string;
+  entry_date: string;
+  payroll_revision: number;
+  reference: string;
+};
+export type PayrollRectification = {
+  source_revision: number;
+  reason: string;
+  previous_totals: Record<string, string>;
+  delta_totals?: Record<string, string>;
+};
+export type PayrollSettlement = {
+  worker: string;
+  ended_on: string;
+  base: string;
+  cts_months: number;
+  cts_days: number;
+  previous_gratification: string | null;
+  gratification_months: number;
+  gratification_days: number;
+  vacation_months: number;
+  vacation_days: number;
+  pending_vacation_days: number;
+  health: 'ESSALUD' | 'EPS';
+  posting_date: string;
+  withholding: string;
+  reference: string;
+  result: { cts: string; gratification: string; gratification_bonus: string; vacation: string; total: string; withholding: string; net: string };
+  journal: TaxJournalDraft | null;
+};
 export type Payroll = {
   employer?: { name: string; ruc: string; address?: string | null };
   approved: boolean; input_mode?: 'independent'; health_minimum: string; source: string; parameters?: PayrollParameters;
+  rectification?: PayrollRectification;
   rows: PayrollRow[];
   totals: Record<string, string>; journal: TaxJournalDraft | null;
 };
@@ -83,13 +116,30 @@ export type PayrollParameters = {
   } | null;
 };
 
+export type FifthCategorySuggestion = {
+  month: number;
+  uit: string;
+  projected_annual_gross: string;
+  deduction_7_uit: string;
+  net_taxable: string;
+  annual_tax: string;
+  credited_withholding: string;
+  divisor: number;
+  extraordinary_tax: string;
+  suggested_monthly: string;
+};
+
 export type PayrollWorkspace = {
   workers: Revision<Worker>[]; eligible: Revision<Worker>[]; attendance: Revision<Attendance>[];
   parameters?: PayrollParameters;
   parameters_changed?: boolean;
   payroll_inputs?: Revision<PayrollInput>[];
+  fifth_category?: Record<string, FifthCategorySuggestion>;
   attendance_pending?: { worker: string; message: string }[];
-  daily: Revision<AttendanceDay>[]; vacations: Revision<Vacation>[]; benefits: Revision<Benefit>[]; payroll: Revision<Payroll> | null;
+  daily: Revision<AttendanceDay>[]; vacations: Revision<Vacation>[]; benefits: Revision<Benefit>[];
+  settlements?: Revision<PayrollSettlement>[];
+  posting?: Revision<PayrollPosting> | null;
+  payroll: Revision<Payroll> | null;
 };
 
 export type BenefitBatchInput = Pick<Benefit, 'months' | 'days' | 'health' | 'posting_date' | 'withholding' | 'reference'> & {

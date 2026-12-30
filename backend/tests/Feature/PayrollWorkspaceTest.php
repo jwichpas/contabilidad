@@ -77,6 +77,14 @@ it('freezes monthly payroll, balances its draft and exports PLAME and AFPnet', f
 
     $plame = $this->get($period.'/exports/jor')->assertOk()->getContent();
     expect($plame)->toContain("01|01234567|160|0|0|0|\r\n");
+    $rem = $this->get($period.'/exports/rem')->assertOk()
+        ->assertHeader('Content-Disposition', 'attachment; filename="0601202607'.$this->company->tax_id.'.rem"')
+        ->getContent();
+    expect($rem)
+        ->toContain("01|01234567|0121|2800.00|2800.00|\r\n")
+        ->toContain("01|01234567|0118|200.00|200.00|\r\n")
+        ->toContain("01|01234567|0607|0.00|390.00|\r\n")
+        ->toContain("01|01234568|0121|2000.00|2000.00|\r\n");
     $afp = rtrim($this->get($period.'/exports/afp')->assertOk()->getContent(), "\r\n");
     expect(strlen($afp))->toBe(141)->and(substr($afp, 102, 9))->toBe('000200000')->and(substr($afp, 139))->toBe('IN');
     $benefit = ['expected_revision' => 0, 'base' => '3000', 'months' => 6, 'days' => 0, 'health' => 'ESSALUD',
@@ -397,4 +405,99 @@ it('requires validated withholdings and rolls back a gratification batch with an
     $this->postJson($endpoint, $submission + ['withholdings' => ['TR-001' => '0', 'TR-002' => '12']])
         ->assertOk()->assertJsonPath('data.saved', 2);
     $this->getJson($endpoint)->assertJsonPath('data.rows.1.record.data.result.net', '1950.00');
+});
+
+it('exposes 5th category suggestions, links posted journal entries, computes settlements and rectifies approved payrolls', function (): void {
+    $path = '/api/v1/payroll';
+    $period = $path.'/periods/2026-10';
+    $this->putJson($path.'/workers/TR-CESE', [
+        'expected_revision' => 0, 'dni' => '09876543', 'surname' => 'Lopez', 'given_names' => 'Marco',
+        'position' => 'Analista', 'effective_month' => '2026-10', 'hired_on' => '2026-01-01', 'ended_on' => '2026-10-31',
+        'salary' => '5000.00', 'daily_hours' => 8, 'pension' => 'ONP', 'vacation_granted' => 15,
+        'reference' => 'Contrato y carta de cese',
+    ])->assertOk();
+
+    // B2: 5th category suggestion available in workspace response (UIT 5500 for 2026)
+    $this->getJson($period)->assertOk()
+        ->assertJsonPath('data.fifth_category.TR-CESE.uit', '5500.00')
+        ->assertJsonPath('data.fifth_category.TR-CESE.divisor', 4);
+
+    $this->putJson($period.'/inputs/TR-CESE', [
+        'expected_revision' => 0, 'input_source' => 'manual', 'jornada_confirmed' => true, 'worked_days' => 26,
+        'paid_days' => 30, 'vacation_paid_days' => 0, 'ordinary_minutes' => 12480, 'overtime_25' => 0, 'overtime_35' => 0,
+        'taxable_extra' => '0', 'nontaxable_extra' => '0', 'income_tax' => '230.00', 'other_deductions' => '0',
+    ])->assertOk();
+    $this->putJson($period.'/calculation', ['input_mode' => 'independent', 'expected_revision' => 0])->assertOk();
+    $this->postJson($period.'/approval', ['expected_revision' => 1])->assertOk();
+
+    // B3: link approved payroll to a POSTED journal entry (and reject non-existent / duplicate)
+    $this->postJson($period.'/posting', ['expected_revision' => 0, 'journal_entry_id' => 999999])
+        ->assertUnprocessable()->assertJsonValidationErrors('journal_entry_id');
+
+    $entryId = app(TenantContext::class)->run($this->company->id, function (): int {
+        DB::table('company_subdiaries')->insert([
+            'company_id' => $this->company->id, 'code' => 'PAYROLL', 'name' => 'Planillas',
+            'is_active' => true, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $periodId = DB::table('fiscal_periods')->insertGetId([
+            'company_id' => $this->company->id, 'year' => 2026, 'month' => 10,
+            'start_date' => '2026-10-01', 'end_date' => '2026-10-31', 'status' => 'OPEN',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        return (int) DB::table('journal_entries')->insertGetId([
+            'company_id' => $this->company->id, 'fiscal_period_id' => $periodId, 'entry_number' => '10-00099',
+            'entry_date' => '2026-10-31', 'entry_type' => 'ADJUSTMENT', 'subdiary_code' => 'PAYROLL',
+            'currency' => 'PEN', 'exchange_rate' => '1.000000', 'exchange_rate_type' => 'SELL',
+            'description' => 'Planilla octubre', 'status' => 'POSTED',
+            'created_by_user_id' => $this->user->id,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+    });
+
+    $this->postJson($period.'/posting', ['expected_revision' => 0, 'journal_entry_id' => $entryId, 'reference' => 'Asiento planilla'])
+        ->assertOk()
+        ->assertJsonPath('data.data.entry_number', '10-00099')
+        ->assertJsonPath('data.data.payroll_revision', 2);
+
+    // Prevent duplicate linking on the same approved revision
+    $this->postJson($period.'/posting', ['expected_revision' => 1, 'journal_entry_id' => $entryId])
+        ->assertConflict();
+
+    // B4: severance settlement for worker with ended_on in the period
+    $settlement = $this->putJson($period.'/settlements/TR-CESE', [
+        'expected_revision' => 0, 'base' => '5000.00', 'cts_months' => 6, 'cts_days' => 0,
+        'previous_gratification' => '5000.00', 'gratification_months' => 4, 'gratification_days' => 0,
+        'vacation_months' => 10, 'vacation_days' => 0, 'pending_vacation_days' => 0,
+        'health' => 'ESSALUD', 'posting_date' => '2026-10-31', 'withholding' => '0.00',
+        'reference' => 'Liquidación por renuncia voluntaria',
+    ])->assertOk()
+        ->assertJsonPath('data.data.result.cts', '2916.67')
+        ->assertJsonPath('data.data.result.gratification', '3333.33')
+        ->assertJsonPath('data.data.result.gratification_bonus', '300.00')
+        ->assertJsonPath('data.data.result.vacation', '4166.67')
+        ->assertJsonPath('data.data.result.net', '10716.67')
+        ->json('data.data');
+    $settlementLines = collect($settlement['journal']['lines']);
+    expect($settlementLines->sum('debit'))->toBe($settlementLines->sum('credit'));
+
+    // B5: audited rectification of approved payroll with exact delta calculation
+    $this->postJson($period.'/rectification', ['expected_revision' => 2, 'reason' => 'Ajuste por bono afecto omitido'])
+        ->assertOk()
+        ->assertJsonPath('data.revision', 3)
+        ->assertJsonPath('data.data.approved', false)
+        ->assertJsonPath('data.data.rectification.source_revision', 2);
+
+    $this->putJson($period.'/inputs/TR-CESE', [
+        'expected_revision' => 1, 'input_source' => 'manual', 'jornada_confirmed' => true, 'worked_days' => 26,
+        'paid_days' => 30, 'vacation_paid_days' => 0, 'ordinary_minutes' => 12480, 'overtime_25' => 0, 'overtime_35' => 0,
+        'taxable_extra' => '500.00', 'nontaxable_extra' => '0', 'income_tax' => '230.00', 'other_deductions' => '0',
+    ])->assertOk();
+
+    $this->putJson($period.'/calculation', ['input_mode' => 'independent', 'expected_revision' => 3])->assertOk()
+        ->assertJsonPath('data.data.rectification.delta_totals.gross', '500.00')
+        ->assertJsonPath('data.data.rectification.delta_totals.essalud', '45.00');
+
+    $this->postJson($period.'/approval', ['expected_revision' => 4])->assertOk()
+        ->assertJsonPath('data.data.approved', true);
 });

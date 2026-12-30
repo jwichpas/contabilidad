@@ -627,7 +627,7 @@ export class AccountingApiClient {
     })).data;
   }
 
-  public async downloadPayroll(month: string, format: 'jor' | 'afp') {
+  public async downloadPayroll(month: string, format: 'jor' | 'rem' | 'afp') {
     const response = await fetch(`${this.baseUrl}/api/v1/payroll/periods/${month}/exports/${format}`, {
       headers: this.buildHeaders(true, this.authContext.getAccessToken()),
     });

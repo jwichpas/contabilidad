@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import UiSelect from '@/shared/ui/UiSelect.vue';
-import type { Attendance, PayrollInput, PayrollInputDraft, Revision, Worker } from './payroll.types';
+import type { Attendance, FifthCategorySuggestion, PayrollInput, PayrollInputDraft, Revision, Worker } from './payroll.types';
 
 const props = defineProps<{
   month: string;
   worker: Worker;
   saved?: Revision<PayrollInput>;
   attendance?: Attendance;
+  fifthCategory?: FifthCategorySuggestion;
   canImport: boolean;
   catalogAfp: boolean;
   busy: boolean;
@@ -125,6 +126,20 @@ function submit() {
           <input v-model.trim="form.employer_insurance" inputmode="decimal" class="w-full">
         </label>
       </fieldset>
+      <div v-if="fifthCategory" class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-soft px-3 py-2 text-xs">
+        <div class="space-y-0.5 text-muted">
+          <p class="font-semibold text-ink">Cálculo asistido 5ta categoría (Art. 40 RLIR · UIT S/ {{ fifthCategory.uit }})</p>
+          <p class="tabular-nums">
+            Proyección anual: S/ {{ fifthCategory.projected_annual_gross }} · Deducción 7 UIT: S/ {{ fifthCategory.deduction_7_uit }}
+            · Impuesto anual: S/ {{ fifthCategory.annual_tax }} · Retenido previo: S/ {{ fifthCategory.credited_withholding }}
+            · Divisor: /{{ fifthCategory.divisor }}
+          </p>
+        </div>
+        <button type="button" class="ui-btn ui-btn-secondary ui-btn-sm" :disabled="busy"
+          @click="form.income_tax = fifthCategory.suggested_monthly">
+          Aplicar sugerido (S/ {{ fifthCategory.suggested_monthly }})
+        </button>
+      </div>
       <p class="mt-2 text-xs text-muted">La póliza se incluye en el costo de planilla. Su registro contable se realiza por separado.</p>
     </details>
     <fieldset v-if="form.afp_rates" :disabled="busy" class="grid gap-3 rounded-md border border-line p-3 sm:grid-cols-2">

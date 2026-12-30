@@ -234,14 +234,35 @@ function approve() {
   });
 }
 
-function download(format: 'jor' | 'afp') {
+function linkPosting(payload: { journal_entry_id: number; reference: string }) {
+  void run(async () => {
+    await api.payrollRequest(`periods/${month.value}/posting`, 'POST', {
+      expected_revision: workspace.value?.posting?.revision ?? 0,
+      ...payload,
+    });
+    await reload();
+    message.value = 'Asiento contable vinculado a la planilla aprobada.';
+  });
+}
+
+function rectify(reason: string) {
+  const revision = monthly.value?.revision;
+  if (!revision) return;
+  void run(async () => {
+    await api.payrollRequest(`periods/${month.value}/rectification`, 'POST', { expected_revision: revision, reason });
+    await reload();
+    message.value = 'Rectificación abierta. Ajusta novedades y recalcula la planilla.';
+  });
+}
+
+function download(format: 'jor' | 'rem' | 'afp') {
   void run(async () => {
     const { blob, filename } = await api.downloadPayroll(month.value, format);
     const href = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = href;
     const period = month.value.replace('-', '');
-    anchor.download = filename || (format === 'jor' ? `0601${period}${props.ruc}.jor` : `AFPNET-${props.ruc}-${period}.txt`);
+    anchor.download = filename || (format === 'afp' ? `AFPNET-${props.ruc}-${period}.txt` : `0601${period}${props.ruc}.${format}`);
     anchor.click();
     window.setTimeout(() => URL.revokeObjectURL(href), 1000);
   });
@@ -302,6 +323,50 @@ function saveBenefit() {
     await reload();
     selectBenefit(code, kind);
     message.value = 'Beneficio calculado y guardado.';
+  });
+}
+
+const endedWorkers = computed(() => (workspace.value?.eligible ?? [])
+  .filter(({ data }) => !!data.ended_on && data.ended_on.startsWith(month.value + '-'))
+  .map(({ reference, data }) => ({ value: reference, label: `${reference} · ${data.given_names} ${data.surname} (Cese ${formatAccountingDate(data.ended_on!)})` })));
+
+const settlement = ref({
+  worker: '', base: '', cts_months: 0, cts_days: 0, previous_gratification: '0',
+  gratification_months: 0, gratification_days: 0, vacation_months: 0, vacation_days: 0,
+  pending_vacation_days: 0, health: 'ESSALUD' as 'ESSALUD' | 'EPS',
+  posting_date: month.value + '-01', withholding: '0', reference: '', expected_revision: 0,
+});
+
+function selectSettlement(code: string) {
+  const existing = workspace.value?.settlements?.find((entry) => entry.data.worker === code);
+  const person = workspace.value?.eligible.find((entry) => entry.reference === code)?.data;
+  settlement.value = {
+    worker: code,
+    base: existing?.data.base ?? person?.salary ?? '',
+    cts_months: existing?.data.cts_months ?? 0,
+    cts_days: existing?.data.cts_days ?? 0,
+    previous_gratification: existing?.data.previous_gratification ?? '0',
+    gratification_months: existing?.data.gratification_months ?? 0,
+    gratification_days: existing?.data.gratification_days ?? 0,
+    vacation_months: existing?.data.vacation_months ?? 0,
+    vacation_days: existing?.data.vacation_days ?? 0,
+    pending_vacation_days: existing?.data.pending_vacation_days ?? 0,
+    health: existing?.data.health ?? 'ESSALUD',
+    posting_date: existing?.data.posting_date ?? person?.ended_on ?? (month.value + '-01'),
+    withholding: existing?.data.withholding ?? '0',
+    reference: existing?.data.reference ?? '',
+    expected_revision: existing?.revision ?? 0,
+  };
+}
+
+function saveSettlement() {
+  const { worker: code, ...payload } = settlement.value;
+  if (!code) return;
+  void run(async () => {
+    await api.payrollRequest(`periods/${month.value}/settlements/${code}`, 'PUT', payload);
+    await reload();
+    selectSettlement(code);
+    message.value = 'Liquidación por cese calculada y guardada.';
   });
 }
 
@@ -453,6 +518,8 @@ void run(reload);
       :busy="busy"
       @calculate="calculate"
       @approve="approve"
+      @link-posting="linkPosting"
+      @rectify="rectify"
       @download="download"
       @journal="monthly?.data.journal && emit('journal', monthly.data.journal)"
       @workers="emit('navigate', 'payroll-workers')"
@@ -491,6 +558,38 @@ void run(reload);
           <button v-if="data.journal" type="button" class="ui-btn ui-btn-ghost ui-btn-sm" @click="emit('journal', data.journal)">Preparar asiento</button>
         </li>
       </ul>
+      <div class="space-y-3 border-t border-line pt-4">
+        <div>
+          <h2 class="text-sm font-semibold">Liquidación de beneficios por cese</h2>
+          <p class="text-xs text-muted">Disponible para trabajadores con fecha de cese registrada dentro del periodo {{ month }}.</p>
+        </div>
+        <form v-if="endedWorkers.length" class="space-y-3" @submit.prevent="saveSettlement">
+          <fieldset :disabled="busy" class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <div><label class="ui-label" for="settlement-worker">Trabajador cesado</label><UiSelect id="settlement-worker" :model-value="settlement.worker" :options="endedWorkers" @update:model-value="selectSettlement" /></div>
+            <label class="ui-label">Remuneración computable<input v-model.trim="settlement.base" class="w-full" inputmode="decimal" required></label>
+            <div><label class="ui-label" for="settlement-health">Cobertura bonificación</label><UiSelect id="settlement-health" v-model="settlement.health" :options="[{value:'ESSALUD',label:'EsSalud'},{value:'EPS',label:'EPS'}]" /></div>
+            <label class="ui-label">CTS trunca: meses<input v-model.number="settlement.cts_months" class="w-full" type="number" min="0" max="6" required></label>
+            <label class="ui-label">CTS trunca: días<input v-model.number="settlement.cts_days" class="w-full" type="number" min="0" max="29" required></label>
+            <label class="ui-label">Gratificación previa (1/6 CTS)<input v-model.trim="settlement.previous_gratification" class="w-full" inputmode="decimal" required></label>
+            <label class="ui-label">Gratificación trunca: meses<input v-model.number="settlement.gratification_months" class="w-full" type="number" min="0" max="6" required></label>
+            <label class="ui-label">Gratificación: días no computables<input v-model.number="settlement.gratification_days" class="w-full" type="number" min="0" max="180" required></label>
+            <label class="ui-label">Vacaciones truncas: meses<input v-model.number="settlement.vacation_months" class="w-full" type="number" min="0" max="12" required></label>
+            <label class="ui-label">Vacaciones truncas: días<input v-model.number="settlement.vacation_days" class="w-full" type="number" min="0" max="29" required></label>
+            <label class="ui-label">Vacaciones pendientes (días)<input v-model.number="settlement.pending_vacation_days" class="w-full" type="number" min="0" max="365" required></label>
+            <label class="ui-label">Retención de quinta<input v-model.trim="settlement.withholding" class="w-full" inputmode="decimal" required></label>
+            <label class="ui-label">Fecha contable<input v-model="settlement.posting_date" class="w-full" type="date" required></label>
+            <label class="ui-label sm:col-span-2">Sustento de liquidación<input v-model.trim="settlement.reference" class="w-full" required maxlength="500"></label>
+          </fieldset>
+          <button type="submit" class="ui-btn ui-btn-primary ui-btn-sm" :disabled="busy || !settlement.worker">Calcular y guardar liquidación</button>
+        </form>
+        <p v-else class="text-sm text-muted">No hay trabajadores con fecha de cese en este periodo.</p>
+        <ul v-if="workspace.settlements?.length" class="divide-y divide-line">
+          <li v-for="{ reference, data } in workspace.settlements" :key="reference" class="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+            <span>{{ data.worker }} · Cese {{ formatAccountingDate(data.ended_on) }} · CTS {{ money(data.result.cts) }} · Grat. {{ money(data.result.gratification) }} · Vac. {{ money(data.result.vacation) }} · Neto {{ money(data.result.net) }}</span>
+            <button v-if="data.journal" type="button" class="ui-btn ui-btn-ghost ui-btn-sm" @click="emit('journal', data.journal)">Preparar asiento</button>
+          </li>
+        </ul>
+      </div>
     </section>
     <section v-if="workspace && section === 'payroll-vacations'" class="space-y-3 rounded-lg border border-line bg-surf p-4">
       <form class="space-y-3" @submit.prevent="saveVacation">

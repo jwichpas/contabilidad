@@ -11,7 +11,9 @@ const emit = defineEmits<{
   calculate: [];
   approve: [];
   journal: [];
-  download: [format: 'jor' | 'afp'];
+  download: [format: 'jor' | 'rem' | 'afp'];
+  linkPosting: [payload: { journal_entry_id: number; reference: string }];
+  rectify: [reason: string];
   workers: [];
   saveInput: [data: PayrollInputDraft];
 }>();
@@ -62,11 +64,38 @@ const indicators = [
 ] as const;
 
 const openParameters = ref(false);
+const openLinkPosting = ref(false);
+const openRectify = ref(false);
+const postingEntryId = ref('');
+const postingReference = ref('');
+const rectifyReason = ref('');
+const linkedPosting = computed(() => (
+  props.workspace.posting && monthly.value && props.workspace.posting.data.payroll_revision === monthly.value.revision
+    ? props.workspace.posting
+    : null
+));
 const report = ref<'payroll' | PayrollRow>();
 const reportHeading = ref<HTMLElement>();
 const printBlocked = ref(false);
 const selected = ref<string>();
 const canCalculate = computed(() => roster.value.length > 0 && !approved.value);
+
+function submitLinkPosting() {
+  const id = Number(postingEntryId.value);
+  if (!Number.isInteger(id) || id < 1 || props.busy) return;
+  emit('linkPosting', { journal_entry_id: id, reference: postingReference.value.trim() });
+  openLinkPosting.value = false;
+  postingEntryId.value = '';
+  postingReference.value = '';
+}
+
+function submitRectify() {
+  const reason = rectifyReason.value.trim();
+  if (reason.length < 5 || props.busy) return;
+  emit('rectify', reason);
+  openRectify.value = false;
+  rectifyReason.value = '';
+}
 
 function money(value?: string) {
   return value === undefined ? '—' : formatExactLocalAmount(value, 'PEN').replace(/^PEN (.*,[0-9]{2})00$/, 'S/ $1');
@@ -144,6 +173,9 @@ function calculate() {
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span class="rounded-md bg-soft px-2 py-1 text-xs font-semibold" :class="state.color">{{ state.label }}</span>
+          <span v-if="linkedPosting" class="rounded-md bg-soft px-2 py-1 text-xs font-semibold text-pos">
+            Contabilizada · Asiento {{ linkedPosting.data.entry_number }}
+          </span>
           <span class="text-sm text-muted">{{ roster.length }} {{ roster.length === 1 ? 'trabajador' : 'trabajadores' }}</span>
           <span v-if="monthly" class="text-xs text-muted">Revisión {{ monthly.revision }}</span>
         </div>
@@ -163,9 +195,19 @@ function calculate() {
           <button v-if="monthly" type="button" class="ui-btn ui-btn-sm ui-btn-secondary"
             :disabled="busy" @click="showReport('payroll')">Ver planilla</button>
           <template v-if="approved">
-            <button v-if="monthly?.data.journal" type="button" class="ui-btn ui-btn-sm ui-btn-primary" @click="emit('journal')">Preparar asiento</button>
+            <button v-if="monthly?.data.journal" type="button" class="ui-btn ui-btn-sm"
+              :class="linkedPosting ? 'ui-btn-secondary' : 'ui-btn-primary'" @click="emit('journal')">
+              {{ linkedPosting ? 'Ver borrador contable' : 'Preparar asiento' }}
+            </button>
+            <button v-if="!linkedPosting" type="button" class="ui-btn ui-btn-sm ui-btn-secondary" :disabled="busy"
+              @click="openLinkPosting = !openLinkPosting; openRectify = false">Vincular asiento</button>
+            <button type="button" class="ui-btn ui-btn-sm ui-btn-secondary" :disabled="busy"
+              @click="openRectify = !openRectify; openLinkPosting = false">Rectificar planilla</button>
             <button v-if="jornadaAvailable" type="button" class="ui-btn ui-btn-sm ui-btn-secondary" :disabled="busy" @click="emit('download', 'jor')">
               <Download class="size-4" aria-hidden="true" /> Jornada PLAME
+            </button>
+            <button type="button" class="ui-btn ui-btn-sm ui-btn-secondary" :disabled="busy" @click="emit('download', 'rem')">
+              <Download class="size-4" aria-hidden="true" /> Remuneraciones PLAME (.rem)
             </button>
             <button v-if="rows.some(({ worker }) => worker.pension === 'AFP')" type="button" class="ui-btn ui-btn-sm ui-btn-secondary"
               :disabled="busy" @click="emit('download', 'afp')"><Download class="size-4" aria-hidden="true" /> AFPnet TXT</button>
@@ -183,6 +225,40 @@ function calculate() {
       <p v-if="monthly?.data.totals.provision_total" class="border-t border-line px-4 py-2 text-sm">
         Provisiones estimadas <strong class="tabular-nums">{{ money(monthly.data.totals.provision_total) }}</strong>
         <span class="text-muted"> · {{ rows.filter(row => row.amounts.provision_total).length }} de {{ rows.length }} trabajadores</span>
+      </p>
+    </section>
+
+    <form v-if="openLinkPosting && approved && !linkedPosting" class="space-y-3 rounded-lg border border-line bg-surf p-4" @submit.prevent="submitLinkPosting">
+      <h2 class="text-sm font-semibold">Vincular asiento contable registrado</h2>
+      <div class="grid gap-3 sm:grid-cols-[minmax(10rem,14rem)_minmax(0,1fr)]">
+        <label class="ui-label">ID del asiento (POSTED)<input v-model.trim="postingEntryId" class="w-full" type="number" min="1" required></label>
+        <label class="ui-label">Referencia (opcional)<input v-model.trim="postingReference" class="w-full" maxlength="500"></label>
+      </div>
+      <div class="flex gap-2">
+        <button type="submit" class="ui-btn ui-btn-sm ui-btn-primary" :disabled="busy">Guardar vínculo</button>
+        <button type="button" class="ui-btn ui-btn-sm ui-btn-ghost" @click="openLinkPosting = false">Cancelar</button>
+      </div>
+    </form>
+
+    <form v-if="openRectify && approved" class="space-y-3 rounded-lg border border-line bg-surf p-4" @submit.prevent="submitRectify">
+      <h2 class="text-sm font-semibold">Abrir rectificación auditada</h2>
+      <p class="text-xs text-muted">Conserva la revisión {{ monthly?.revision }} intacta en el historial y habilita una nueva revisión con resumen de diferencias.</p>
+      <label class="ui-label">Motivo de la rectificación
+        <input v-model.trim="rectifyReason" class="w-full" minlength="5" maxlength="500" required>
+      </label>
+      <div class="flex gap-2">
+        <button type="submit" class="ui-btn ui-btn-sm ui-btn-primary" :disabled="busy">Abrir rectificación</button>
+        <button type="button" class="ui-btn ui-btn-sm ui-btn-ghost" @click="openRectify = false">Cancelar</button>
+      </div>
+    </form>
+
+    <section v-if="monthly?.data.rectification" class="rounded-lg border border-line bg-soft px-4 py-3 text-sm">
+      <p class="font-semibold">Rectificación de revisión {{ monthly.data.rectification.source_revision }} · {{ monthly.data.rectification.reason }}</p>
+      <p v-if="monthly.data.rectification.delta_totals" class="mt-1 text-xs text-muted tabular-nums">
+        Diferencias vs. revisión anterior — Ingresos: {{ money(monthly.data.rectification.delta_totals.gross) }}
+        · Neto: {{ money(monthly.data.rectification.delta_totals.net) }}
+        · EsSalud: {{ money(monthly.data.rectification.delta_totals.essalud) }}
+        · Costo empleador: {{ money(monthly.data.rectification.delta_totals.employer_cost) }}
       </p>
     </section>
 
@@ -227,6 +303,7 @@ function calculate() {
       :key="editingWorker.code + ':' + (inputs.get(editingWorker.code)?.revision ?? 0)"
       :month="month" :worker="editingWorker" :saved="inputs.get(editingWorker.code)"
       :attendance="attendanceByWorker.get(editingWorker.code)?.data"
+      :fifth-category="workspace.fifth_category?.[editingWorker.code]"
       :can-import="attendanceByWorker.has(editingWorker.code) && !pending.has(editingWorker.code)"
       :catalog-afp="!!workspace.parameters?.afp" :busy="busy" @save="emit('saveInput', $event)" @close="editing = ''" />
     <p v-if="needsRecalculation" role="status" class="rounded-lg border border-line bg-soft px-4 py-3 text-sm">

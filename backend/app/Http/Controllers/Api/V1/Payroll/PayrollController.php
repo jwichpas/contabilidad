@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Payroll;
 
+use App\Services\Payroll\FifthCategoryTaxCalculator;
 use App\Services\Payroll\PayrollBenefitBatch;
 use App\Services\Payroll\PayrollCalculation;
 use App\Services\Payroll\PayrollExports;
@@ -27,6 +28,7 @@ final readonly class PayrollController
         private PayrollCalculation $calculation,
         private PayrollParameters $parameters,
         private PayrollBenefitBatch $benefitBatch,
+        private FifthCategoryTaxCalculator $fifthCategory,
     ) {}
 
     public function show(string $month): JsonResponse
@@ -54,13 +56,69 @@ final readonly class PayrollController
             'attendance' => array_values($attendance),
             'attendance_pending' => $pending,
             'payroll_inputs' => array_values($this->ledger->records('payroll_input', $month.'-')),
+            'fifth_category' => $this->fifthCategorySuggestions($month, $eligible, $parameters),
             'parameters' => $parameters,
             'parameters_changed' => $payroll !== null && ! $payroll['data']['approved']
                 && ($payroll['data']['parameters']['revisions'] ?? []) != $parameters['revisions'],
             'vacations' => array_values($this->ledger->records('vacation')),
             'benefits' => array_values($this->ledger->records('benefit', $month.'-')),
+            'settlements' => array_values($this->ledger->records('settlement', $month.'-')),
+            'posting' => $this->ledger->latest('posting', $month),
             'payroll' => $payroll,
         ]);
+    }
+
+    /**
+     * @param array<string, array<string, mixed>> $eligible
+     * @param array<string, mixed> $parameters
+     * @return array<string, array<string, mixed>>
+     */
+    private function fifthCategorySuggestions(string $month, array $eligible, array $parameters): array
+    {
+        $uit = $parameters['uit'] ?? null;
+        if ($uit === null || $eligible === []) {
+            return [];
+        }
+
+        $year = substr($month, 0, 4);
+        $monthNumber = (int) substr($month, 5, 2);
+        $priorTaxable = [];
+        $priorWithheld = [];
+
+        foreach ($this->ledger->records('payroll', $year.'-') as $periodRef => $record) {
+            if (! ($record['data']['approved'] ?? false)) {
+                continue;
+            }
+            $m = (int) substr($periodRef, 5, 2);
+            if ($m < 1 || $m >= $monthNumber) {
+                continue;
+            }
+            foreach ($record['data']['rows'] ?? [] as $row) {
+                $code = $row['worker']['code'] ?? null;
+                if ($code === null) {
+                    continue;
+                }
+                $priorTaxable[$code] = bcadd($priorTaxable[$code] ?? '0.00', (string) ($row['amounts']['pensionable'] ?? '0.00'), 2);
+                $priorWithheld[$code][$m] = bcadd($priorWithheld[$code][$m] ?? '0.00', (string) ($row['amounts']['income_tax'] ?? '0.00'), 2);
+            }
+        }
+
+        $suggestions = [];
+        foreach ($eligible as $person) {
+            $worker = $person['data'];
+            $code = $worker['code'];
+            $family = ($worker['family_allowance'] ?? false) ? ($parameters['family_allowance'] ?? '0.00') : '0.00';
+            $monthlyOrdinary = bcadd((string) $worker['salary'], (string) $family, 2);
+            $suggestions[$code] = $this->fifthCategory->calculate(
+                $monthNumber,
+                (string) $uit,
+                $monthlyOrdinary,
+                $priorTaxable[$code] ?? '0.00',
+                $priorWithheld[$code] ?? [],
+            );
+        }
+
+        return $suggestions;
     }
 
     public function parameterHistory(): JsonResponse
@@ -312,7 +370,8 @@ final readonly class PayrollController
             'source' => ['nullable', 'string', 'max:500'],
         ]);
         return $this->write($request, 'payroll', $month, $data, function (array $input) use ($month): array {
-            abort_if(($this->ledger->latest('payroll', $month)['data']['approved'] ?? false), 409, 'La planilla ya está aprobada.');
+            $latest = $this->ledger->latest('payroll', $month)['data'] ?? null;
+            abort_if(($latest['approved'] ?? false), 409, 'La planilla ya está aprobada.');
             $parameters = $this->parameters->forMonth($month);
             $input['health_minimum'] ??= $parameters['minimum']['amount'] ?? null;
             $this->check($input['health_minimum'] === null, 'health_minimum', 'Registra la base mínima de EsSalud del periodo en Parámetros.');
@@ -325,9 +384,21 @@ final readonly class PayrollController
             $employer = DB::table('companies')->where('id', $this->ledger->company())
                 ->first(['business_name', 'tax_id', 'legal_address']);
 
-            return $this->snapshot($month, $input, $parameters, true)
+            $snapshot = $this->snapshot($month, $input, $parameters, true);
+            $rectification = $latest['rectification'] ?? null;
+            if (is_array($rectification)) {
+                $previousTotals = $rectification['previous_totals'] ?? [];
+                $deltas = [];
+                foreach (['gross', 'net', 'essalud', 'employer_cost', 'income_tax', 'pension'] as $key) {
+                    $deltas[$key] = bcsub((string) ($snapshot['totals'][$key] ?? '0.00'), (string) ($previousTotals[$key] ?? '0.00'), 2);
+                }
+                $rectification['delta_totals'] = $deltas;
+            }
+
+            return $snapshot
                 + ['approved' => false, 'parameters' => $parameters, 'uses_parameter_catalog' => true,
-                    'employer' => ['name' => $employer->business_name, 'ruc' => $employer->tax_id, 'address' => $employer->legal_address]];
+                    'employer' => ['name' => $employer->business_name, 'ruc' => $employer->tax_id, 'address' => $employer->legal_address]]
+                + ($rectification !== null ? ['rectification' => $rectification] : []);
         });
     }
 
@@ -350,6 +421,123 @@ final readonly class PayrollController
                 $parameters, $draft['uses_parameter_catalog'] ?? false);
             abort_if($current['rows'] != $draft['rows'], 409, 'Cambió un trabajador o sus datos de planilla. Vuelva a calcular el periodo.');
             return array_replace($draft, ['approved' => true]);
+        });
+    }
+
+    public function linkPosting(Request $request, string $month): JsonResponse
+    {
+        $data = $request->validate([
+            'expected_revision' => self::REVISION,
+            'journal_entry_id' => ['required', 'integer', 'min:1'],
+            'reference' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        return $this->write($request, 'posting', $month, $data, function (array $input) use ($month): array {
+            $payroll = $this->ledger->latest('payroll', $month);
+            abort_if(! $payroll || ! ($payroll['data']['approved'] ?? false), 409, 'Apruebe la planilla antes de vincular un asiento contable.');
+            $existing = $this->ledger->latest('posting', $month)['data'] ?? null;
+            if ($existing !== null && ($existing['payroll_revision'] ?? null) === $payroll['revision']) {
+                abort(409, 'La revisión aprobada de la planilla ya está vinculada al asiento '.$existing['entry_number'].'.');
+            }
+
+            $entry = DB::table('journal_entries')
+                ->where('company_id', $this->ledger->company())
+                ->where('id', (int) $input['journal_entry_id'])
+                ->first(['id', 'entry_number', 'entry_date', 'status']);
+            $this->check($entry === null, 'journal_entry_id', 'No se encontró el asiento en la empresa activa.');
+            $this->check($entry->status !== 'POSTED', 'journal_entry_id', 'Solo se puede vincular un asiento contabilizado (POSTED).');
+
+            return [
+                'journal_entry_id' => (int) $entry->id,
+                'entry_number' => (string) $entry->entry_number,
+                'entry_date' => (string) $entry->entry_date,
+                'payroll_revision' => $payroll['revision'],
+                'reference' => (string) ($input['reference'] ?? ''),
+            ];
+        });
+    }
+
+    public function rectify(Request $request, string $month): JsonResponse
+    {
+        $data = $request->validate([
+            'expected_revision' => self::REVISION,
+            'reason' => ['required', 'string', 'min:5', 'max:500'],
+        ]);
+
+        return $this->write($request, 'payroll', $month, $data, function (array $input) use ($month): array {
+            $approved = $this->ledger->latest('payroll', $month);
+            abort_if(! $approved || ! ($approved['data']['approved'] ?? false), 409, 'Solo se puede rectificar una planilla aprobada.');
+            $previous = $approved['data'];
+
+            return array_replace($previous, [
+                'approved' => false,
+                'rectification' => [
+                    'source_revision' => $approved['revision'],
+                    'reason' => $input['reason'],
+                    'previous_totals' => $previous['totals'] ?? [],
+                ],
+            ]);
+        });
+    }
+
+    public function settlement(Request $request, string $month, string $worker): JsonResponse
+    {
+        $data = $request->validate([
+            'expected_revision' => self::REVISION,
+            'base' => self::MONEY,
+            'cts_months' => ['required', 'integer', 'between:0,6'],
+            'cts_days' => ['required', 'integer', 'between:0,29'],
+            'previous_gratification' => ['nullable', ...array_slice(self::MONEY, 1)],
+            'gratification_months' => ['required', 'integer', 'between:0,6'],
+            'gratification_days' => ['required', 'integer', 'between:0,180'],
+            'vacation_months' => ['required', 'integer', 'between:0,12'],
+            'vacation_days' => ['required', 'integer', 'between:0,29'],
+            'pending_vacation_days' => ['required', 'integer', 'between:0,365'],
+            'health' => ['required', 'in:ESSALUD,EPS'],
+            'posting_date' => ['required', 'date_format:Y-m-d'],
+            'withholding' => self::MONEY,
+            'reference' => ['required', 'string', 'max:500'],
+        ]);
+        $this->check(! str_starts_with($data['posting_date'], $month.'-'), 'posting_date', 'La fecha contable debe pertenecer al periodo.');
+        $this->check((int) $data['cts_months'] === 6 && (int) $data['cts_days'] > 0, 'cts_days', 'Revise el tiempo computable de CTS trunca.');
+        $this->check((int) $data['gratification_days'] > (int) $data['gratification_months'] * 30, 'gratification_days', 'Revise las inasistencias de gratificación trunca.');
+
+        return $this->write($request, 'settlement', "$month-$worker", $data, function (array $input) use ($month, $worker): array {
+            $person = $this->eligible($month)[$worker]['data'] ?? null;
+            abort_unless($person !== null, 404, 'Trabajador sin vigencia para el periodo solicitado.');
+            $this->check(($person['ended_on'] ?? null) === null || ! str_starts_with((string) $person['ended_on'], $month.'-'),
+                'worker', 'El trabajador debe registrar fecha de cese dentro del periodo para liquidar beneficios.');
+
+            $result = $this->calculation->settlement($input);
+            $tax = bcadd($input['withholding'], '0', 2);
+            $this->check(bccomp($tax, $result['total'], 2) > 0, 'withholding', 'La retención supera el total de la liquidación.');
+            $net = bcsub($result['total'], $tax, 2);
+
+            $lines = [];
+            foreach ([
+                ['6291', $result['cts'], true],
+                ['6214', $result['gratification'], true],
+                ['622', $result['gratification_bonus'], true],
+                ['6215', $result['vacation'], true],
+                ['40173', $tax, false],
+                ['4151', $net, false],
+            ] as [$account, $amount, $debit]) {
+                if (bccomp($amount, '0.00', 2) > 0) {
+                    $lines[] = ['account' => $account, 'debit' => $debit ? $amount : '0.00', 'credit' => $debit ? '0.00' : $amount];
+                }
+            }
+
+            return [
+                'worker' => $worker,
+                'ended_on' => $person['ended_on'],
+                'result' => $result + ['withholding' => $tax, 'net' => $net],
+                'journal' => $lines === [] ? null : [
+                    'date' => $input['posting_date'],
+                    'type' => 'ADJUSTMENT',
+                    'description' => "Liquidación de beneficios $month · $worker",
+                    'lines' => $lines,
+                ],
+            ] + $input;
         });
     }
 
@@ -482,12 +670,20 @@ final readonly class PayrollController
         $ruc = (string) DB::table('companies')->where('id', $this->ledger->company())->value('tax_id');
         abort_unless(preg_match('/^\d{11}$/D', $ruc), 422, 'Configure el RUC de la empresa.');
         $period = str_replace('-', '', $month);
-        $name = $format === 'jor' ? "0601$period$ruc.jor" : "AFPNET-$ruc-$period.txt";
+        $name = match ($format) {
+            'jor' => "0601$period$ruc.jor",
+            'rem' => "0601$period$ruc.rem",
+            default => "AFPNET-$ruc-$period.txt",
+        };
         if ($format === 'jor' && ($payroll['input_mode'] ?? null) === 'independent') {
             abort_if(collect($payroll['rows'])->contains(fn (array $row) => ! ($row['attendance']['jornada_confirmed'] ?? false)),
                 409, 'El archivo Jornada PLAME requiere jornada confirmada para todos los trabajadores de la planilla.');
         }
-        $content = $format === 'jor' ? $export->plame($payroll['rows']) : $export->afp($payroll['rows'], $month);
+        $content = match ($format) {
+            'jor' => $export->plame($payroll['rows']),
+            'rem' => $export->plameRem($payroll['rows']),
+            default => $export->afp($payroll['rows'], $month),
+        };
         return response($content, 200, ['Cache-Control' => 'no-store', 'Content-Type' => 'application/octet-stream',
             'Content-Disposition' => 'attachment; filename="'.$name.'"']);
     }
