@@ -246,6 +246,10 @@ Route::prefix('v1')->group(function (): void {
                 ->whereNumber('year')->name('api.v1.accounting.annual-tax-close.show');
             Route::get('/accounting/annual-tax-close/{year}/trial-balance', [AnnualTaxCloseController::class, 'trialBalance'])
                 ->whereNumber('year')->name('api.v1.accounting.annual-tax-close.trial-balance');
+            Route::get('/accounting/annual-tax-close/{year}/trial-balance/txt', [AnnualTaxCloseController::class, 'trialBalanceTxt'])
+                ->whereNumber('year')->name('api.v1.accounting.annual-tax-close.trial-balance.txt');
+            Route::get('/accounting/annual-tax-close/{year}/auxiliary-adjustments', [AnnualTaxCloseController::class, 'auxiliaryAdjustments'])
+                ->whereNumber('year')->name('api.v1.accounting.annual-tax-close.auxiliary-adjustments');
             Route::put('/accounting/annual-tax-close/{year}', [AnnualTaxCloseController::class, 'save'])
                 ->middleware(RequireCompanyRole::class.':ADMIN,CHIEF_ACCOUNTANT,ACCOUNTANT')
                 ->whereNumber('year')->name('api.v1.accounting.annual-tax-close.save');

@@ -605,6 +605,7 @@ watch(
           :active-company-id="activeCompanyId"
           :get-access-token="() => accessToken"
           :can-edit="canManageEntities"
+          @prepare-journal="openTaxJournal"
         />
         <template v-else-if="isPayrollModule(currentModule)">
           <PayrollWorkspaceView v-if="canDeactivateEntities"

@@ -753,6 +753,32 @@ export class AccountingApiClient {
     return result.data;
   }
 
+  public async downloadAnnualTaxTrialBalanceTxt(year: number, opening?: TaxOpeningSource) {
+    const query = opening === undefined ? '' : `?opening=${opening}`;
+    const response = await fetch(`${this.baseUrl}/api/v1/accounting/annual-tax-close/${year}/trial-balance/txt${query}`, {
+      headers: this.buildHeaders(true, this.authContext.getAccessToken()),
+    });
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({}));
+      throw new ApiHttpError(response.status, detail.message ?? 'No se pudo generar el archivo TXT del FV 710.', detail.errors);
+    }
+    return {
+      blob: await response.blob(),
+      filename: /filename="?([^";]+)"?/.exec(response.headers.get('Content-Disposition') ?? '')?.[1],
+    };
+  }
+
+  public async fetchAnnualTaxAuxiliaryAdjustments(year: number): Promise<{
+    adjustments: TaxCloseInputs['adjustments'];
+    deferred: TaxCloseInputs['deferred'];
+    sources: number;
+  }> {
+    const result = await this.request<{
+      data: { adjustments: TaxCloseInputs['adjustments']; deferred: TaxCloseInputs['deferred']; sources: number };
+    }>(`/api/v1/accounting/annual-tax-close/${year}/auxiliary-adjustments`, { method: 'GET' });
+    return result.data;
+  }
+
   public async saveAnnualTaxClose(year: number, inputs: TaxCloseInputs, expectedRevision: number): Promise<TaxCloseRevision> {
     const result = await this.request<{ data: TaxCloseRevision }>(
       `/api/v1/accounting/annual-tax-close/${year}`,

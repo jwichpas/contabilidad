@@ -13,6 +13,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 final readonly class AnnualTaxCloseController
@@ -56,6 +57,98 @@ final readonly class AnnualTaxCloseController
         $input = $request->validate(['opening' => ['nullable', 'in:historical,entry']]);
 
         return response()->json(['data' => $balance->prepare($year, $input['opening'] ?? null)]);
+    }
+
+    public function trialBalanceTxt(Request $request, AnnualTaxCloseTrialBalance $balance, int $year): Response
+    {
+        $this->revisions($year);
+        $input = $request->validate(['opening' => ['nullable', 'in:historical,entry']]);
+        $report = $balance->prepare($year, $input['opening'] ?? null);
+        $txt = $balance->toSunatTxt($report);
+        $companyId = $this->tenant->requireCompanyId(self::class);
+        $ruc = (string) DB::table('companies')->where('id', $companyId)->value('tax_id');
+        $filename = preg_match('/^\d{11}$/D', $ruc) ? "0710{$year}{$ruc}.txt" : "Balance-FV710-{$year}.txt";
+
+        return response($txt, 200, [
+            'Cache-Control' => 'no-store',
+            'Content-Type' => 'text/plain; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+        ]);
+    }
+
+    public function auxiliaryAdjustments(int $year): JsonResponse
+    {
+        $this->revisions($year);
+        $companyId = $this->tenant->requireCompanyId(self::class);
+        if (! Schema::hasTable('company_financial_auxiliary_revisions')) {
+            return response()->json(['data' => ['adjustments' => [], 'deferred' => [], 'sources' => 0]]);
+        }
+
+        $rows = DB::table('company_financial_auxiliary_revisions')
+            ->where('company_id', $companyId)
+            ->selectRaw('DISTINCT ON (kind, reference) kind, reference, revision, label, source_reference, result')
+            ->orderBy('kind')->orderBy('reference')->orderByDesc('revision')
+            ->get();
+
+        $adjustments = [];
+        $deferred = [];
+        $sources = 0;
+
+        foreach ($rows as $row) {
+            $result = json_decode((string) $row->result, true, 512, JSON_THROW_ON_ERROR);
+            if ((int) ($result['tax_year'] ?? 0) !== $year) {
+                continue;
+            }
+            $sources++;
+            $tag = strtoupper('AUX-'.$row->kind.':'.$row->reference.'#'.$row->revision);
+            $refText = mb_substr($tag.' · '.$row->source_reference, 0, 500);
+
+            if ($row->kind === 'asset') {
+                $periodAdj = bcadd((string) ($result['period_adjustment'] ?? '0'), '0', 2);
+                if (bccomp($periodAdj, '0.00', 2) !== 0) {
+                    $adjustments[] = [
+                        'label' => mb_substr('Depreciación '.$row->label, 0, 150),
+                        'direction' => bccomp($periodAdj, '0.00', 2) > 0 ? 'ADDITION' : 'DEDUCTION',
+                        'kind' => 'TEMPORARY',
+                        'book_base' => bcadd((string) ($result['book_depreciation'] ?? '0'), '0', 2),
+                        'tax_base' => bcadd((string) ($result['tax_depreciation'] ?? '0'), '0', 2),
+                        'account' => '6841',
+                        'reference' => $refText,
+                    ];
+                }
+                $baseDiff = bcadd((string) ($result['carrying_vs_tax_base'] ?? '0'), '0', 2);
+                if (bccomp($baseDiff, '0.00', 2) !== 0) {
+                    $deferred[] = [
+                        'label' => mb_substr('Diferido activo '.$row->label, 0, 150),
+                        'kind' => bccomp($baseDiff, '0.00', 2) > 0 ? 'LIABILITY' : 'ASSET',
+                        'opening_tax' => '0.00',
+                        'closing_difference' => ltrim($baseDiff, '-'),
+                        'rate' => '29.50',
+                        'recognize_closing' => true,
+                        'reference' => $refText,
+                    ];
+                }
+            } elseif ($row->kind === 'loan') {
+                $excess = bcadd((string) ($result['tax_excess'] ?? '0'), '0', 2);
+                if (bccomp($excess, '0.00', 2) > 0) {
+                    $adjustments[] = [
+                        'label' => mb_substr('Intereses exceso 30% EBITDA · '.$row->label, 0, 150),
+                        'direction' => 'ADDITION',
+                        'kind' => 'TEMPORARY',
+                        'book_base' => bcadd((string) ($result['net_tax_interest'] ?? '0'), '0', 2),
+                        'tax_base' => bcadd((string) ($result['ebitda_limit'] ?? '0'), '0', 2),
+                        'account' => '6731',
+                        'reference' => $refText,
+                    ];
+                }
+            }
+        }
+
+        return response()->json(['data' => [
+            'adjustments' => $adjustments,
+            'deferred' => $deferred,
+            'sources' => $sources,
+        ]]);
     }
 
     public function save(Request $request, int $year): JsonResponse

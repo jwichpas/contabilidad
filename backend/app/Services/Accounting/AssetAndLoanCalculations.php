@@ -59,14 +59,25 @@ final class AssetAndLoanCalculations
             ? $this->round(bcmul($input['previous_tax_ebitda'], '0.30', 4)) : null;
         $excess = $limit === null ? '0.00' : $this->positive(bcsub($netTaxInterest, $limit, 2));
 
+        $totalInterest = bcsub($total, $initial, 2);
+
         return [
             'initial_carrying_amount' => $initial,
             'effective_monthly_percent' => bcadd(bcmul($rate, '100', 16), '0.000000005', 8),
             'effective_annual_percent' => bcadd(bcmul(bcsub(bcpow(bcadd('1', $rate, 18), '12', 18), '1', 18), '100', 16), '0.000000005', 8),
             'total_cash_payments' => $total,
-            'total_effective_interest' => bcsub($total, $initial, 2),
+            'total_effective_interest' => $totalInterest,
             'tax_year' => self::TAX_YEAR,
             'net_tax_interest' => $netTaxInterest, 'ebitda_limit' => $limit, 'tax_excess' => $excess,
+            'journal_proposal' => bccomp($totalInterest, '0.00', 2) > 0 ? [
+                'date' => self::TAX_YEAR.'-12-31',
+                'type' => 'ADJUSTMENT',
+                'description' => 'Devengo de interés efectivo NIIF 9 · '.self::TAX_YEAR,
+                'lines' => [
+                    ['account' => '6731', 'debit' => $totalInterest, 'credit' => '0.00'],
+                    ['account' => '4551', 'debit' => '0.00', 'credit' => $totalInterest],
+                ],
+            ] : null,
             'rows' => $rows,
         ];
     }
@@ -137,7 +148,17 @@ final class AssetAndLoanCalculations
             'book_depreciation' => $yearlyBook, 'book_carrying_amount' => $bookClosing,
             'tax_depreciation_limit' => $yearlyMaximum, 'tax_depreciation' => $taxAllowance,
             'tax_base_closing' => $taxClosing, 'period_adjustment' => bcsub($yearlyBook, $taxAllowance, 2),
-            'carrying_vs_tax_base' => bcsub($bookClosing, $taxClosing, 2), 'rows' => $rows,
+            'carrying_vs_tax_base' => bcsub($bookClosing, $taxClosing, 2),
+            'journal_proposal' => bccomp($yearlyBook, '0.00', 2) > 0 ? [
+                'date' => "$year-12-31",
+                'type' => 'ADJUSTMENT',
+                'description' => "Depreciación contable NIC 16 · $year",
+                'lines' => [
+                    ['account' => '6841', 'debit' => $yearlyBook, 'credit' => '0.00'],
+                    ['account' => '3952', 'debit' => '0.00', 'credit' => $yearlyBook],
+                ],
+            ] : null,
+            'rows' => $rows,
         ];
     }
 

@@ -145,6 +145,34 @@ function save() {
   });
 }
 
+function importFromAuxiliaries() {
+  if (!editable.value) return;
+  void run(async () => {
+    const incoming = await client.fetchAnnualTaxAuxiliaryAdjustments(year);
+    const existingAdjRefs = new Set(draft.value.adjustments.map((item) => item.reference ?? ''));
+    const existingDefRefs = new Set(draft.value.deferred.map((item) => item.reference ?? ''));
+    let addedAdj = 0;
+    let addedDef = 0;
+    for (const item of incoming.adjustments) {
+      if (!existingAdjRefs.has(item.reference ?? '')) {
+        draft.value.adjustments.push(item);
+        addedAdj++;
+      }
+    }
+    for (const item of incoming.deferred) {
+      if (!existingDefRefs.has(item.reference ?? '')) {
+        draft.value.deferred.push(item);
+        addedDef++;
+      }
+    }
+    notice.value = addedAdj + addedDef > 0
+      ? `Importados ${addedAdj} reparo(s) y ${addedDef} diferido(s) desde ${incoming.sources} ficha(s) de Auxiliares. Guarde para recalcular.`
+      : incoming.sources > 0
+        ? 'Las fichas vigentes de Auxiliares ya estaban reflejadas en el borrador.'
+        : `No se encontraron fichas guardadas en Auxiliares para el ejercicio ${year}.`;
+  });
+}
+
 function transition(action: TaxCloseAction) {
   if (!current.value || dirty.value || !data.value) return;
   const revision = data.value.revision;
@@ -228,6 +256,9 @@ void run(load);
       <div class="flex flex-wrap gap-2">
         <button class="ui-btn ui-btn-secondary" :disabled="busy" @click="reload">
           <RefreshCw /> {{ current ? 'Actualizar' : 'Ver revisión vigente' }}
+        </button>
+        <button v-if="editable" class="ui-btn ui-btn-secondary" :disabled="busy" @click="importFromAuxiliaries">
+          <Plus /> Importar desde Auxiliares
         </button>
         <button v-if="editable" class="ui-btn ui-btn-primary" :disabled="busy" @click="save"><Save /> Guardar y calcular</button>
       </div>

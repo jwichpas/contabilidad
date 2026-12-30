@@ -44,6 +44,26 @@ function download() {
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+async function downloadTxt() {
+  const data = report.value;
+  if (!data?.balanced || data.rows.length === 0 || data.unmapped.length > 0 || loading.value) return;
+  loading.value = true;
+  error.value = '';
+  try {
+    const { blob, filename } = await props.client.downloadAnnualTaxTrialBalanceTxt(props.year, data.opening_source ?? undefined);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename || `Balance-FV710-${props.year}.txt`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (reason) {
+    error.value = reason instanceof Error ? reason.message : 'No se pudo descargar el TXT FV 710.';
+  } finally {
+    loading.value = false;
+  }
+}
 </script>
 
 <template>
@@ -56,6 +76,9 @@ function download() {
       </button>
       <button v-if="report?.balanced && report.rows.length && !report.unmapped.length" class="ui-btn ui-btn-secondary" :disabled="loading" @click="download">
         <Download /> Descargar balance de trabajo
+      </button>
+      <button v-if="report?.balanced && report.rows.length && !report.unmapped.length" class="ui-btn ui-btn-secondary" :disabled="loading" @click="downloadTxt">
+        <Download /> Descargar TXT FV 710
       </button>
     </div>
     <p v-if="loading" role="status" class="mt-2 text-sm text-muted">Conciliando el mayor…</p>

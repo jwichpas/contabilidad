@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { Calculator, FolderOpen, Save } from 'lucide-vue-next';
 import { AccountingApiClient, ApiHttpError } from '../api/httpClient';
 import type { CompanyId } from '../types/accountingAccount.types';
+import type { TaxJournalDraft } from '../types/annualTaxClose.types';
 import { formatExactLocalAmount } from '../utils/formatExactLocalAmount';
 import UiSelect from '@/shared/ui/UiSelect.vue';
 
@@ -12,6 +13,8 @@ const props = defineProps<{
   getAccessToken: () => string | null;
   canEdit: boolean;
 }>();
+
+const emit = defineEmits<{ 'prepare-journal': [draft: TaxJournalDraft] }>();
 
 const client = new AccountingApiClient('', {
   getActiveCompanyId: () => props.activeCompanyId, getAccessToken: props.getAccessToken,
@@ -40,7 +43,10 @@ const form = computed(() => isLoan.value ? {
   ...asset.value, stop_on: asset.value.stop_on || null, tax_use_from: asset.value.tax_use_from || null,
 });
 
-type Calculation = { rows: Record<string, string | number>[] } & Record<string, unknown>;
+type Calculation = {
+  rows: Record<string, string | number>[];
+  journal_proposal?: TaxJournalDraft | null;
+} & Record<string, unknown>;
 const response = ref<{ input: string; data: Calculation }>();
 const result = computed(() => response.value?.input === JSON.stringify(form.value) ? response.value.data : null);
 const error = ref('');
@@ -270,6 +276,12 @@ async function calculate() {
     </form>
 
     <template v-if="result">
+      <div v-if="canEdit && result.journal_proposal" class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-4 py-3 text-sm">
+        <span>Propuesta de asiento lista ({{ result.journal_proposal.description }})</span>
+        <button type="button" class="ui-btn ui-btn-primary ui-btn-sm" @click="emit('prepare-journal', result.journal_proposal)">
+          Preparar asiento en Diario
+        </button>
+      </div>
       <dl class="grid gap-x-6 rounded-lg border border-border bg-surface p-4 md:grid-cols-2">
         <div v-for="[key, label] in totals" :key="key" class="flex justify-between gap-3 border-b border-border py-2 text-sm">
           <dt>{{ label }}</dt><dd class="font-semibold tabular-nums">{{ displayAmount(key!, result[key!]) }}</dd>

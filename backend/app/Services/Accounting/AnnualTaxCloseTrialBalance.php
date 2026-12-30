@@ -84,4 +84,26 @@ final readonly class AnnualTaxCloseTrialBalance
                 && $totals['transfer_debit'] === $totals['transfer_credit'],
         ];
     }
+
+    /**
+     * Genera el archivo TXT delimitado por pipes para importación del
+     * Balance de Comprobación en el FV 710 SUNAT.
+     */
+    public function toSunatTxt(array $report): string
+    {
+        if (! ($report['balanced'] ?? false) || ($report['unmapped'] ?? []) !== [] || ($report['rows'] ?? []) === []) {
+            throw new ConflictHttpException('El balance debe estar cuadrado, sin cuentas pendientes y con movimientos para exportar el TXT FV 710.');
+        }
+
+        $lines = [];
+        foreach ($report['rows'] as $row) {
+            $values = [$row['code']];
+            foreach (self::COLUMNS as $column) {
+                $values[] = bcadd((string) $row[$column], '0.005', 2);
+            }
+            $lines[] = implode('|', $values).'|';
+        }
+
+        return implode("\r\n", $lines)."\r\n";
+    }
 }

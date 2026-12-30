@@ -375,3 +375,51 @@ it('stores auxiliary revisions with supporting references and preserves the orig
         ->assertJsonPath('data.result.initial_carrying_amount', '1000.00');
     $this->getJson($url.'?reference=PRESTAMO-01')->assertOk()->assertJsonPath('data.inputs.payments.0', '560');
 });
+
+it('connects saved auxiliaries to annual tax close, proposes balanced auxiliary journals, and exports FV 710 TXT', function (): void {
+    // C3: Loan auxiliary with EBITDA excess + balanced journal_proposal
+    $loanResp = $this->postJson('/api/v1/accounting/financial-auxiliaries/loan/records', [
+        'principal' => '1100', 'transaction_costs' => '100', 'payments' => ['550', '605'],
+        'apply_ebitda_limit' => true, 'previous_tax_ebitda' => '1000',
+        'tax_interest_expense' => '450', 'tax_interest_income' => '50',
+        'reference' => 'PREST-2025', 'label' => 'Crédito capital de trabajo',
+        'source_reference' => 'Pagaré 001', 'expected_revision' => 0,
+    ])->assertCreated()
+        ->assertJsonPath('data.tax_excess', '100.00')
+        ->assertJsonPath('data.journal_proposal.lines.0.account', '6731')
+        ->assertJsonPath('data.journal_proposal.lines.0.debit', '155.00')
+        ->assertJsonPath('data.journal_proposal.lines.1.credit', '155.00');
+    expect($loanResp->json('data.journal_proposal.lines'))->toHaveCount(2);
+
+    // C3: Asset auxiliary with depreciation difference + balanced journal_proposal
+    $this->postJson('/api/v1/accounting/financial-auxiliaries/asset/records', [
+        'tax_year' => 2025, 'book_cost' => '12000', 'residual' => '0', 'useful_months' => 36,
+        'available_from' => '2025-01-01', 'stop_on' => null,
+        'tax_cost' => '12000', 'tax_category' => 'OTHER', 'tax_use_from' => '2025-01-01',
+        'last_eligible_month' => 12, 'prior_tax_depreciation' => '0', 'recorded_depreciation' => '4000',
+        'reference' => 'AF-01', 'label' => 'Equipo industrial',
+        'source_reference' => 'F001-123', 'expected_revision' => 0,
+    ])->assertCreated()
+        ->assertJsonPath('data.journal_proposal.lines.0.account', '6841')
+        ->assertJsonPath('data.journal_proposal.lines.1.account', '3952');
+
+    // C1: Connector returns adjustments + deferred tax lines with exact auxiliary references
+    $connector = $this->getJson(TAX_CLOSE_PATH.'/auxiliary-adjustments')->assertOk()
+        ->assertJsonPath('data.sources', 2)
+        ->assertJsonCount(2, 'data.adjustments')
+        ->assertJsonCount(1, 'data.deferred')
+        ->json('data');
+    $refs = collect($connector['adjustments'])->pluck('reference')->implode(' | ');
+    expect($refs)->toContain('AUX-LOAN:PREST-2025#1')->and($refs)->toContain('AUX-ASSET:AF-01#1');
+
+    // C2: FV 710 TXT formatter produces exact pipe-delimited 2-decimal lines
+    $txt = app(\App\Services\Accounting\AnnualTaxCloseTrialBalance::class)->toSunatTxt([
+        'balanced' => true, 'unmapped' => [],
+        'rows' => [[
+            'code' => '104', 'opening_debit' => '1000.0000', 'opening_credit' => '0.0000',
+            'movement_debit' => '500.2500', 'movement_credit' => '200.0000',
+            'transfer_debit' => '0.0000', 'transfer_credit' => '0.0000',
+        ]],
+    ]);
+    expect($txt)->toBe("104|1000.00|0.00|500.25|200.00|0.00|0.00|\r\n");
+});
