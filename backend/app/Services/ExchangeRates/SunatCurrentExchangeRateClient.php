@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\ExchangeRates;
 
 use Carbon\CarbonImmutable;
+use Composer\CaBundle\CaBundle;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -25,6 +26,7 @@ final class SunatCurrentExchangeRateClient
     {
         try {
             $response = Http::accept('text/plain')
+                ->withOptions(['verify' => CaBundle::getSystemCaRootBundlePath()])
                 ->withoutRedirecting()
                 ->connectTimeout(2)
                 ->timeout(4)
